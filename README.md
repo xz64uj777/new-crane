@@ -2,6 +2,10 @@
 
 Swing Shift is a 3D crane game about steady hands and heavy loads. Drive the carrier into position, deploy the pads, hook the marked load, and set it down inside the amber ring. Nine open shifts cover six crane types and five sites.
 
+Play in your browser: <https://xz64uj777.github.io/new-crane/>
+
+Every push to `main` builds and deploys the site with GitHub Actions (`.github/workflows/deploy.yml`).
+
 ![Shift board](docs/board.png)
 
 ## Shifts
@@ -37,6 +41,8 @@ npm run preview    # serve the production build
 npm run typecheck  # TypeScript check
 npm test           # simulation and shift tests
 ```
+
+The GitHub Pages build sets `BASE_PATH=/new-crane/` so asset links match the project URL. Local commands use `/`.
 
 ## Controls
 

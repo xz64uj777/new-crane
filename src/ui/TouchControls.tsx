@@ -1,0 +1,207 @@
+import { useEffect, useRef } from "react";
+import { Anchor, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Move } from "lucide-react";
+import { setTouchAxes, setTouchExtend, setTouchHoist } from "../game/input.ts";
+
+const hoistHeld = { up: false, down: false };
+const reachHeld = { out: false, inn: false };
+
+function syncHoist() {
+  setTouchHoist((hoistHeld.up ? 1 : 0) + (hoistHeld.down ? -1 : 0));
+}
+
+function syncReach() {
+  setTouchExtend((reachHeld.out ? 1 : 0) + (reachHeld.inn ? -1 : 0));
+}
+
+function releaseAllTouch() {
+  hoistHeld.up = false;
+  hoistHeld.down = false;
+  reachHeld.out = false;
+  reachHeld.inn = false;
+  setTouchAxes(0, 0);
+  setTouchHoist(0);
+  setTouchExtend(0);
+}
+
+function Joystick() {
+  const baseRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<number | null>(null);
+
+  const place = (clientX: number, clientY: number) => {
+    const base = baseRef.current;
+    const thumb = thumbRef.current;
+    if (!base || !thumb) return;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const max = rect.width * 0.33;
+    const mag = Math.hypot(dx, dy);
+    if (mag > max && mag > 0) {
+      dx = (dx / mag) * max;
+      dy = (dy / mag) * max;
+    }
+    thumb.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    const nx = dx / max;
+    const ny = dy / max;
+    const m = Math.hypot(nx, ny);
+    const deadzone = 0.22;
+    if (m < deadzone) {
+      setTouchAxes(0, 0);
+      return;
+    }
+    const eased = ((m - deadzone) / (1 - deadzone)) ** 2;
+    setTouchAxes((-nx / m) * eased, (-ny / m) * eased);
+  };
+
+  const end = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerRef.current !== event.pointerId) return;
+    pointerRef.current = null;
+    const thumb = thumbRef.current;
+    if (thumb) thumb.style.transform = "translate(-50%, -50%)";
+    setTouchAxes(0, 0);
+  };
+
+  return (
+    <div
+      ref={baseRef}
+      className="touch-joystick"
+      role="group"
+      aria-label="Slew and boom control. Drag left or right to slew. Drag up or down to boom."
+      onPointerDown={(event) => {
+        event.preventDefault();
+        pointerRef.current = event.pointerId;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        place(event.clientX, event.clientY);
+      }}
+      onPointerMove={(event) => {
+        if (pointerRef.current !== event.pointerId) return;
+        place(event.clientX, event.clientY);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <span className="touch-axis touch-axis--h" aria-hidden="true" />
+      <span className="touch-axis touch-axis--v" aria-hidden="true" />
+      <div ref={thumbRef} className="touch-joystick-thumb">
+        <Move size={19} strokeWidth={2.2} aria-hidden="true" />
+      </div>
+      <span className="touch-joystick-caption" aria-hidden="true">
+        SLEW · BOOM
+      </span>
+    </div>
+  );
+}
+
+function HoldButton({
+  label,
+  icon,
+  onDown,
+  onUp,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  onDown: () => void;
+  onUp: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="boom-btn"
+      aria-label={label}
+      title={label}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onDown();
+      }}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onLostPointerCapture={onUp}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {icon}
+    </button>
+  );
+}
+
+function BoomPad() {
+  return (
+    <div className="boom-pad" role="group" aria-label="Boom and hoist control">
+      <span />
+      <HoldButton
+        label="Raise hook"
+        icon={<ArrowUp size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          hoistHeld.up = true;
+          syncHoist();
+        }}
+        onUp={() => {
+          hoistHeld.up = false;
+          syncHoist();
+        }}
+      />
+      <span />
+      <HoldButton
+        label="Boom in"
+        icon={<ChevronLeft size={24} strokeWidth={2.3} aria-hidden="true" />}
+        onDown={() => {
+          reachHeld.inn = true;
+          syncReach();
+        }}
+        onUp={() => {
+          reachHeld.inn = false;
+          syncReach();
+        }}
+      />
+      <span className="boom-center" aria-hidden="true">
+        <Anchor size={17} strokeWidth={2.2} />
+      </span>
+      <HoldButton
+        label="Boom out"
+        icon={<ChevronRight size={24} strokeWidth={2.3} aria-hidden="true" />}
+        onDown={() => {
+          reachHeld.out = true;
+          syncReach();
+        }}
+        onUp={() => {
+          reachHeld.out = false;
+          syncReach();
+        }}
+      />
+      <span />
+      <HoldButton
+        label="Lower hook"
+        icon={<ArrowDown size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          hoistHeld.down = true;
+          syncHoist();
+        }}
+        onUp={() => {
+          hoistHeld.down = false;
+          syncHoist();
+        }}
+      />
+      <span />
+    </div>
+  );
+}
+
+export function TouchControls({ visible }: { visible: boolean }) {
+  useEffect(() => {
+    if (!visible) releaseAllTouch();
+    return () => releaseAllTouch();
+  }, [visible]);
+
+  if (!visible) return null;
+  return (
+    <div className="touch-controls">
+      <Joystick />
+      <BoomPad />
+    </div>
+  );
+}

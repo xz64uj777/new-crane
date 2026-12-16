@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# Local screenshots from development
+shot-*.png
+old-game*.png

@@ -1978,7 +1978,9 @@ kbd {
 
 /* -------------------------------------------------------------- small UI */
 
-@media (max-width: 900px) {
+/* Phones and touch tablets (including a foldable like the Galaxy Z Fold) use
+   the compact in-game HUD even when the screen is wider than 900px. */
+@media (max-width: 900px), (pointer: coarse) {
   .topbar {
     gap: 8px;
     padding: 10px 12px;
@@ -2217,7 +2219,10 @@ kbd {
     gap: 3px;
     padding: 4px;
   }
+}
 
+/* Sheets and dialogs stay single-column only on narrow screens. */
+@media (max-width: 900px) {
   .modal-backdrop {
     padding: 12px;
   }
@@ -2318,7 +2323,7 @@ kbd {
   }
 }
 
-@media (max-height: 560px) and (max-width: 900px) {
+@media (max-height: 560px) and (max-width: 900px), (pointer: coarse) and (max-height: 640px) {
   .mobile-hud {
     top: 62px;
   }

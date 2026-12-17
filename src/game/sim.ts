@@ -1729,7 +1729,8 @@ export class CraneSim {
     else this.message = this.gateReason();
   }
 
-  private pinHook() {
+  /** Seat the hook under the boom tip (stowed travel, before a run starts, or while driving). */
+  pinHook() {
     this.yaw = this.hauling ? this.bodyHeading() : this.heading + Math.PI;
     this.yawRate = 0;
     this.pitchRate = 0;

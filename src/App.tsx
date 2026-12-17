@@ -144,6 +144,9 @@ export function App() {
     sim.night = next.night;
     sim.lightsOn = next.night;
     sim.boardPause = false;
+    // Pin the hook under the folded boom tip so the hoist rope does not span
+    // from the crane to the last job's hook point before the shift starts.
+    sim.pinHook();
   }, []);
 
   const loadShift = useCallback(

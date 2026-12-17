@@ -57,8 +57,8 @@ export function installInput() {
   };
 }
 
-export function setQaKeys(codes: string[]) {
-  qaKeys = new Set(codes);
+export function setQaKeys(codes: string[] | null) {
+  qaKeys = codes ? new Set(codes) : null;
 }
 
 export function setTouchSensitivity(value: number) {

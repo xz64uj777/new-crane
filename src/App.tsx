@@ -42,7 +42,8 @@ type CameraWindow = Window & {
 };
 
 function clearDesktopKeys() {
-  setQaKeys([]);
+  // Pass null, not an empty list: an empty override would block the real keyboard.
+  setQaKeys(null);
 }
 
 export function App() {

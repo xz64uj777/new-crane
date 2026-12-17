@@ -242,10 +242,16 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   lampB.position.set(12, 7, 10);
   scene.add(lampB);
 
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 40), concrete);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0xc5ced6, roughness: 0.86, metalness: 0 });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 40), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
+
+  // Yard-only furniture (grid, roads, office, edge fence): scenery hides it on
+  // sites that have their own ground and boundary.
+  const yardBase = new THREE.Group();
+  scene.add(yardBase);
 
   const gridPts: number[] = [];
   for (let i = -40; i <= 40; i += 4) {
@@ -253,7 +259,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   }
   const gridGeo = new THREE.BufferGeometry();
   gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridPts, 3));
-  scene.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x5c6770 })));
+  yardBase.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x5c6770 })));
 
   const craneModel = createCraneModel();
   const { truck, slew, boom, tip, mast, wheels, rigs } = craneModel;
@@ -662,10 +668,10 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   road.position.set(0, 0.03, 2);
   const cross = new THREE.Mesh(new THREE.BoxGeometry(7, 0.04, 70), roadMat);
   cross.position.set(-8, 0.025, -6);
+  yardBase.add(road, cross);
   const apron = new THREE.Mesh(new THREE.CircleGeometry(16, 20), dirtMat);
   apron.rotation.x = -Math.PI / 2;
-  apron.position.set(40, 0.02, -32);
-  scene.add(road, cross, apron);
+  apron.position.set(0, 0.02, 0);
 
   const fenceMat = steelDark;
   for (const edge of [-48, 48]) {
@@ -674,7 +680,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
       post.position.set(edge, 0.8, z);
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 8), amber);
       rail.position.set(edge, 1.15, z + 4);
-      scene.add(post, rail);
+      yardBase.add(post, rail);
     }
   }
 
@@ -682,7 +688,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   office.position.set(-18, 1.3, 24);
   const officeGlass = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 0.08), glassMat);
   officeGlass.position.set(-18, 1.6, 26.12);
-  scene.add(office, officeGlass);
+  yardBase.add(office, officeGlass);
 
   const lowboyWheel = new THREE.CylinderGeometry(0.48, 0.48, 0.36, 10);
   lowboyWheel.rotateZ(Math.PI / 2);
@@ -720,6 +726,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   const rise = new THREE.Group();
   rise.position.set(40, 0, -32);
   scene.add(rise);
+  rise.add(apron);
   const colGeo = new THREE.BoxGeometry(0.35, 16, 0.35);
   for (const x of [-5, -1.6, 1.6, 5]) {
     for (const z of [-4, 0, 4]) {
@@ -742,7 +749,10 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
     lampA,
     lampB,
     fog: scene.fog as THREE.FogExp2,
-    ground: concrete,
+    ground: groundMat,
+    yardBase,
+    containers,
+    rise,
   });
 
   // One sun casts; every surface catches it. The rig, the loads, the carrier

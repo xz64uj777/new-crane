@@ -24,6 +24,10 @@ type Lights = {
   lampB: THREE.PointLight;
   fog: THREE.FogExp2;
   ground: THREE.MeshStandardMaterial;
+  /** Yard-only furniture built in world.ts, toggled with the site theme. */
+  yardBase: THREE.Object3D;
+  containers: THREE.Object3D[];
+  rise: THREE.Object3D;
 };
 
 const CITY: readonly [number, number, number, number, number][] = [
@@ -91,10 +95,16 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   const coneGeo = new THREE.ConeGeometry(0.28, 0.7, 7);
   const dummy = new THREE.Object3D();
 
+  // The rental yard dressing: roads, laydown, gate, parked machines and the
+  // site fence. Only the yard and warehouse themes keep it; every other site
+  // gets its own ground and boundary in its theme group.
+  const yard = new THREE.Group();
+  scene.add(yard);
+
   const skirt = new THREE.Mesh(new THREE.RingGeometry(50, 180, 36), dirt);
   skirt.rotation.x = -Math.PI / 2;
   skirt.position.y = 0.005;
-  scene.add(skirt);
+  yard.add(skirt);
 
   const laydown = new THREE.Mesh(box, gravel);
   laydown.scale.set(16, 0.06, 18);
@@ -102,7 +112,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   const bay = new THREE.Mesh(box, asphalt);
   bay.scale.set(20, 0.05, 16);
   bay.position.set(4, 0.035, 10);
-  scene.add(laydown, bay);
+  yard.add(laydown, bay);
 
   for (const [x, z, sx, sz] of [
     [4, 17.2, 16, 0.16],
@@ -113,14 +123,14 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
     const stripe = new THREE.Mesh(box, paint);
     stripe.scale.set(sx, 0.02, sz);
     stripe.position.set(x, 0.06, z);
-    scene.add(stripe);
+    yard.add(stripe);
   }
   for (let x = -36; x <= 36; x += 8) {
     if (Math.abs(x + 8) < 6) continue;
     const dash = new THREE.Mesh(box, paint);
     dash.scale.set(2.4, 0.02, 0.16);
     dash.position.set(x, 0.055, 2);
-    scene.add(dash);
+    yard.add(dash);
   }
 
   const city = new THREE.InstancedMesh(box, cityMat, CITY.length);
@@ -164,7 +174,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   }
   posts.count = post;
   posts.instanceMatrix.needsUpdate = true;
-  scene.add(posts);
+  yard.add(posts);
   for (const edge of [-47.5, 47.5]) {
     for (const [x, len] of [
       [-26, 32],
@@ -173,7 +183,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
       const rail = new THREE.Mesh(box, paint);
       rail.scale.set(len, 0.08, 0.08);
       rail.position.set(x, 1.15, edge);
-      scene.add(rail);
+      yard.add(rail);
     }
   }
 
@@ -189,13 +199,13 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   gateBar.scale.set(0.12, 0.16, 7.4);
   gateBar.position.set(0, 2.9, 0);
   gate.add(gatePostL, gatePostR, gateBar);
-  scene.add(gate);
+  yard.add(gate);
 
-  addBeams(scene, box, steel, -38, -30);
-  addSpools(scene, cyl, rust, -34, -36);
-  addPlates(scene, box, steel, 28.6, 13.4);
-  addTruck(scene, box, cyl, cabMat, dark, steel, lampMat, windowMat, 38, 40, 0.4);
-  addMixer(scene, box, cyl, mixerMat, dark, lampMat, windowMat, 22, -42, 0.8);
+  addBeams(yard, box, steel, -38, -30);
+  addSpools(yard, cyl, rust, -34, -36);
+  addPlates(yard, box, steel, 28.6, 13.4);
+  addTruck(yard, box, cyl, cabMat, dark, steel, lampMat, windowMat, 38, 40, 0.4);
+  addMixer(yard, box, cyl, mixerMat, dark, lampMat, windowMat, 22, -42, 0.8);
 
   const coneCount = 6;
   const cones = new THREE.InstancedMesh(coneGeo, coneMat, coneCount);
@@ -213,7 +223,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   }
   cones.count = cone;
   cones.instanceMatrix.needsUpdate = true;
-  scene.add(cones);
+  yard.add(cones);
 
   const towerA = lightTower(box, dark, paint, lampMat, -27.2, -24.5);
   const towerB = lightTower(box, dark, paint, lampMat, 25.2, 16.2);
@@ -226,7 +236,8 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   riseLamp.position.set(34, 8, -26);
   scene.add(floodA, floodB, riseLamp);
 
-  dressRise(scene, box, steel, paint, dark);
+  const riseDressing = dressRise(box, steel, paint, dark);
+  scene.add(riseDressing);
 
   let siteFogDensity = 0.004;
   const siteThemes = dressThemes(
@@ -240,9 +251,9 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
       // Sits just above the dirt skirt; the offset stops the two large planes
       // from z-fighting into stripes at the far edge of the quay.
       water: new THREE.MeshStandardMaterial({
-        color: 0x2f4c5c,
-        roughness: 0.18,
-        metalness: 0.4,
+        color: 0x2a6180,
+        roughness: 0.16,
+        metalness: 0.3,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -258,6 +269,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
     },
     [city, caps, windows],
     (density) => { siteFogDensity = density; },
+    { yard, riseDressing, yardBase: lights.yardBase, containers: lights.containers, rise: lights.rise },
   );
 
   const moonMat = new THREE.SpriteMaterial({ color: 0xf4efe4, transparent: true, opacity: 0 });
@@ -273,7 +285,6 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   const nightGround = new THREE.Color(0x1a140e);
   const daySun = new THREE.Color(0xfffaf2);
   const nightSun = new THREE.Color(0xb7c9dc);
-  const daySlab = new THREE.Color(0xc5ced6);
   const nightSlab = new THREE.Color(0x3a4248);
   const dayCity = new THREE.Color(0x8e96a0);
   const nightCity = new THREE.Color(0x4a5560);
@@ -318,24 +329,24 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
       }
       moonMat.opacity = t;
       cityMat.color.copy(dayCity).lerp(nightCity, t);
-      lights.ground.color.copy(daySlab).lerp(nightSlab, t * 0.55).multiply(siteThemes.tint);
+      lights.ground.color.copy(siteThemes.groundDay).lerp(nightSlab, t * 0.55).multiply(siteThemes.tint);
     },
     setTheme: siteThemes.setTheme,
     update: siteThemes.update,
   };
 }
 
-function addBeams(scene: THREE.Scene, box: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number) {
+function addBeams(parent: THREE.Object3D, box: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number) {
   for (let i = 0; i < 4; i += 1) {
     const beam = new THREE.Mesh(box, mat);
     beam.castShadow = true;
     beam.scale.set(0.28, 0.22, 7.2);
     beam.position.set(x - 1.2 + i * 0.42, 0.2 + i * 0.18, z);
-    scene.add(beam);
+    parent.add(beam);
   }
 }
 
-function addSpools(scene: THREE.Scene, cyl: THREE.CylinderGeometry, mat: THREE.Material, x: number, z: number) {
+function addSpools(parent: THREE.Object3D, cyl: THREE.CylinderGeometry, mat: THREE.Material, x: number, z: number) {
   for (const [dx, dz] of [
     [0, 0],
     [1.3, 0.4],
@@ -345,22 +356,22 @@ function addSpools(scene: THREE.Scene, cyl: THREE.CylinderGeometry, mat: THREE.M
     spool.scale.set(0.9, 0.7, 0.9);
     spool.rotation.z = Math.PI / 2;
     spool.position.set(x + dx, 0.45, z + dz);
-    scene.add(spool);
+    parent.add(spool);
   }
 }
 
-function addPlates(scene: THREE.Scene, box: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number) {
+function addPlates(parent: THREE.Object3D, box: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number) {
   for (let i = 0; i < 3; i += 1) {
     const plate = new THREE.Mesh(box, mat);
     plate.castShadow = true;
     plate.scale.set(1.6, 0.12, 2.4);
     plate.position.set(x, 0.12 + i * 0.14, z);
-    scene.add(plate);
+    parent.add(plate);
   }
 }
 
 function addTruck(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   box: THREE.BoxGeometry,
   cyl: THREE.CylinderGeometry,
   cabMat: THREE.Material,
@@ -422,11 +433,11 @@ function addTruck(
     truck.add(wheel, hub);
   }
   castShadows(truck);
-  scene.add(truck);
+  parent.add(truck);
 }
 
 function addMixer(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   box: THREE.BoxGeometry,
   cyl: THREE.CylinderGeometry,
   body: THREE.Material,
@@ -489,7 +500,7 @@ function addMixer(
     truck.add(wheel, hub);
   }
   castShadows(truck);
-  scene.add(truck);
+  parent.add(truck);
 }
 
 function lightTower(
@@ -520,7 +531,6 @@ function lightTower(
 }
 
 function dressRise(
-  scene: THREE.Scene,
   box: THREE.BoxGeometry,
   steel: THREE.Material,
   paint: THREE.Material,
@@ -575,7 +585,7 @@ function dressRise(
   tarp.position.set(0, 8.2, 5.15);
   rise.add(hoist, cage, tarp);
   castShadows(rise);
-  scene.add(rise);
+  return rise;
 }
 
 type SiteMats = {
@@ -610,7 +620,7 @@ const THEME_SKY: Record<SiteTheme, number> = {
   yard: 0xd7e3ec,
   warehouse: 0xcfd8df,
   steel: 0xdccfb8,
-  tower: 0xc2d5e6,
+  tower: 0xb8d4ec,
   downtown: 0xb6cade,
   port: 0xcfdde4,
   harbor: 0xb0c4d4,
@@ -624,15 +634,65 @@ const THEME_SKY: Record<SiteTheme, number> = {
 const THEME_FOG: Record<SiteTheme, number> = {
   yard: 0.004,
   warehouse: 0.005,
-  steel: 0.005,
-  tower: 0.003,
+  steel: 0.004,
+  tower: 0.0022,
   downtown: 0.0032,
-  port: 0.0045,
-  harbor: 0.005,
+  port: 0.0028,
+  harbor: 0.0034,
   residential: 0.012,
   windFarm: 0.0028,
-  solarField: 0.005,
-  railyard: 0.006,
+  solarField: 0.0042,
+  railyard: 0.0038,
+};
+
+type SiteToggles = {
+  yard: THREE.Object3D;
+  riseDressing: THREE.Object3D;
+  yardBase: THREE.Object3D;
+  containers: THREE.Object3D[];
+  rise: THREE.Object3D;
+};
+
+type ThemeGroup =
+  | "warehouse"
+  | "steel"
+  | "tower"
+  | "downtown"
+  | "port"
+  | "harbor"
+  | "residential"
+  | "windFarm"
+  | "solarField"
+  | "railyard";
+
+type ThemeLayout = {
+  groups: ThemeGroup[];
+  /** Rental yard dressing: roads, gate, parked machines, fence and dirt skirt. */
+  yard: boolean;
+  /** The old yard skyline blocks. */
+  skyline: boolean;
+  /** Roads, grid, office and edge fence from world.ts. */
+  yardBase: boolean;
+  containers: boolean;
+  /** High-rise frame, only for the roof jobs. */
+  rise: boolean;
+  /** Day colour of the big ground disc. */
+  ground: number;
+};
+
+/** What each theme keeps and what it hides, so no two sites share a set. */
+const THEME_LAYOUT: Record<SiteTheme, ThemeLayout> = {
+  yard: { groups: [], yard: true, skyline: true, yardBase: true, containers: true, rise: false, ground: 0xc5ced6 },
+  warehouse: { groups: ["warehouse"], yard: true, skyline: true, yardBase: true, containers: true, rise: false, ground: 0xbcc5cd },
+  steel: { groups: ["steel"], yard: false, skyline: false, yardBase: false, containers: false, rise: false, ground: 0x8a7a66 },
+  tower: { groups: ["tower"], yard: false, skyline: true, yardBase: false, containers: false, rise: true, ground: 0xa7a39c },
+  downtown: { groups: ["downtown"], yard: false, skyline: false, yardBase: false, containers: false, rise: true, ground: 0x686c71 },
+  port: { groups: ["port"], yard: false, skyline: false, yardBase: false, containers: true, rise: false, ground: 0x969289 },
+  harbor: { groups: ["port", "harbor"], yard: false, skyline: false, yardBase: false, containers: true, rise: false, ground: 0x767871 },
+  residential: { groups: ["residential"], yard: false, skyline: false, yardBase: false, containers: false, rise: false, ground: 0x64805a },
+  windFarm: { groups: ["windFarm"], yard: false, skyline: false, yardBase: false, containers: false, rise: false, ground: 0x70804f },
+  solarField: { groups: ["solarField"], yard: false, skyline: false, yardBase: false, containers: false, rise: false, ground: 0x9c9460 },
+  railyard: { groups: ["railyard"], yard: false, skyline: false, yardBase: false, containers: false, rise: false, ground: 0x6f675d },
 };
 
 /**
@@ -646,6 +706,7 @@ function dressThemes(
   mats: SiteMats,
   skyline: THREE.Object3D[],
   setFogDensity: (density: number) => void,
+  toggles: SiteToggles,
 ) {
   const groups: Record<Exclude<SiteTheme, "yard">, THREE.Group> = {
     warehouse: new THREE.Group(),
@@ -663,6 +724,19 @@ function dressThemes(
     group.visible = false;
     scene.add(group);
   }
+  const millGlass = new THREE.MeshStandardMaterial({
+    color: 0x1c3148,
+    emissive: 0xf2e2b0,
+    emissiveIntensity: 0.06,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const headLamp = new THREE.MeshStandardMaterial({
+    color: 0xf7e7c0,
+    emissive: 0xffe1a8,
+    emissiveIntensity: 0.6,
+    roughness: 0.4,
+  });
 
   // Land ring beyond the fence replaces the bare dirt skirt with each site's
   // own ground: grass, ballast, paving or dry field.
@@ -762,6 +836,63 @@ function dressThemes(
     groups.steel.add(pipe);
   }
   for (let i = 0; i < 6; i += 1) add(groups.steel, mats.steel, 3.2, 0.16, 2.4, -36, 0.12 + i * 0.18, -54);
+  // A mill hall, chimneys and a gantry give the steel yard its own skyline.
+  for (const [x, w, h] of [
+    [-24, 66, 13],
+    [42, 50, 17],
+  ] as const) {
+    add(groups.steel, mats.shed, w, h, 22, x, h / 2, -84);
+    add(groups.steel, mats.roof, w + 1.5, 0.8, 23, x, h + 0.4, -84);
+    for (let wx = x - w / 2 + 5; wx <= x + w / 2 - 5; wx += 6) {
+      add(groups.steel, millGlass, 3.4, 2.2, 0.2, wx, h * 0.66, -72.9);
+    }
+    add(groups.steel, mats.dark, 6, 6, 0.24, x + w * 0.18, 3, -72.9);
+  }
+  for (const [x, z, h] of [
+    [-60, -72, 32],
+    [-12, -110, 40],
+    [80, -80, 30],
+  ] as const) {
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.4, h, 12), mats.shed);
+    stack.position.set(x, h / 2, z);
+    groups.steel.add(stack);
+    for (const y of [0.62, 0.84]) {
+      const r = 1.5 + (2.4 - 1.5) * (1 - y);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.08, r + 0.1, 2, 12), mats.paint);
+      band.position.set(x, h * y, z);
+      groups.steel.add(band);
+    }
+  }
+  for (const z of [-28, 28]) {
+    for (const dx of [-4, 4]) add(groups.steel, mats.dark, 0.7, 15, 0.7, -64 + dx, 7.5, z);
+    add(groups.steel, mats.paint, 9.4, 1.6, 1.4, -64, 15.6, z);
+  }
+  for (const x of [-68.6, -59.4]) add(groups.steel, mats.paint, 1.2, 1.4, 58, x, 15.6, 0);
+  add(groups.steel, mats.dark, 3.2, 1.8, 3.2, -64, 14.2, 4);
+  for (const z of [-14, -8, 8, 14]) {
+    for (let i = 0; i < 3; i += 1) {
+      add(groups.steel, i === 1 ? mats.rust : mats.steel, 9, 0.34, 0.6, -64, 0.35 + i * 0.42, z);
+    }
+  }
+  for (const [x, z] of [
+    [54, 32],
+    [61, 38],
+    [56, 45],
+    [64, 50],
+  ] as const) {
+    const coil = new THREE.Mesh(cyl, mats.steel);
+    coil.scale.set(2.2, 1.6, 2.2);
+    coil.rotation.z = Math.PI / 2;
+    coil.position.set(x, 1.1, z);
+    groups.steel.add(coil);
+  }
+  // Beam stock along the south edge so the yard reads from every angle.
+  for (const x of [-30, -18, -6, 6]) {
+    for (let j = 0; j < 4; j += 1) {
+      add(groups.steel, j % 2 ? mats.rust : mats.steel, 9, 0.34, 0.7, x, 0.35 + j * 0.42, 44);
+    }
+    for (const dx of [-3, 3]) add(groups.steel, mats.dark, 0.34, 2.2, 0.34, x + dx, 1.1, 44);
+  }
 
   // High-rise: hoist, barriers and rebar on the block beside the rise.
   add(groups.tower, mats.paint, 1.3, 26, 1.3, 46, 13, -58);
@@ -769,22 +900,55 @@ function dressThemes(
   for (let i = 0; i < 8; i += 1) add(groups.tower, i % 2 ? mats.paint : mats.slab, 0.5, 1.1, 2.6, 28, 0.55, -54 + i * 3);
   for (let i = 0; i < 5; i += 1) add(groups.tower, mats.rust, 1.6, 0.5, 6, -46, 0.3 + (i % 2) * 0.5, -56 + Math.floor(i / 2) * 2);
 
-  // Docks: stacked boxes and a gantry over the water beyond the fence.
-  for (let row = 0; row < 2; row += 1) {
-    for (let i = 0; i < 6; i += 1) {
-      const can = mats.containers[(i + row) % mats.containers.length]!;
-      add(groups.port, can, 2.6, 2.6, 6, -18 + i * 3, 1.3 + row * 2.65, 62);
+  // Docks: a concrete quay island, stacked boxes and gantry cranes at the edge.
+  const port = groups.port;
+  // The quay is an island: water starts 52 m out on every side.
+  for (const [x, z, sx, sz] of [
+    [0, 112, 380, 120],
+    [0, -112, 380, 120],
+    [112, 0, 120, 380],
+    [-112, 0, 120, 380],
+  ] as const) {
+    const sea = new THREE.Mesh(box, mats.water);
+    sea.scale.set(sx, 0.1, sz);
+    sea.position.set(x, 0.02, z);
+    port.add(sea);
+  }
+  // Painted quay edge, bollards and box stacks on the north and south quays.
+  for (const edge of [-1, 1]) {
+    add(port, mats.paint, 98, 0.04, 0.5, 0, 0.06, edge * 50.5);
+    for (let i = 0; i < 11; i += 1) {
+      const bollard = new THREE.Mesh(cyl, mats.dark);
+      bollard.scale.set(0.44, 1.0, 0.44);
+      bollard.position.set(-40 + i * 8, 0.5, edge * 48.6);
+      port.add(bollard);
+    }
+    for (let row = 0; row < 2; row += 1) {
+      for (let i = 0; i < 6; i += 1) {
+        const can = mats.containers[(i + row) % mats.containers.length]!;
+        add(port, can, 2.6, 2.6, 6, -44 + i * 3, 1.3 + row * 2.65, edge * 44);
+      }
+    }
+    for (let row = 0; row < 2; row += 1) {
+      for (let i = 0; i < 6; i += 1) {
+        const can = mats.containers[(i + row + 2) % mats.containers.length]!;
+        add(port, can, 2.6, 2.6, 6, 20 + i * 3, 1.3 + row * 2.65, edge * 44);
+      }
     }
   }
-  for (const x of [-8, 14]) add(groups.port, mats.paint, 1.1, 20, 1.1, x, 10, 66);
-  add(groups.port, mats.paint, 24, 1.4, 1.6, 3, 20, 66);
-  add(groups.port, mats.dark, 3, 2.2, 3, 3, 17.8, 66);
-  add(groups.port, mats.water, 260, 0.1, 90, 0, 0.02, 112);
+  // Stacks down the west and east quay edges.
   for (let i = 0; i < 6; i += 1) {
-    const bollard = new THREE.Mesh(cyl, mats.dark);
-    bollard.scale.set(0.4, 0.9, 0.4);
-    bollard.position.set(-20 + i * 8, 0.45, 54);
-    groups.port.add(bollard);
+    add(port, mats.containers[i % mats.containers.length]!, 2.6, 2.6, 6, -46, 1.3, -36 + i * 6.6);
+    add(port, mats.containers[(i + 3) % mats.containers.length]!, 2.6, 2.6, 6, 46, 1.3, -26 + i * 6.6);
+  }
+  // Two gantry cranes on each of the north and south edges, over the gap in the stacks.
+  for (const gx of [-9, 9]) {
+    for (const gz of [-46, 46]) {
+      for (const dx of [-6.5, 6.5]) add(port, mats.paint, 1.2, 22, 1.2, gx + dx, 11, gz);
+      add(port, mats.paint, 16, 1.6, 1.8, gx, 22, gz);
+      add(port, mats.dark, 3.4, 2.4, 3.4, gx + 4, 19.6, gz);
+      add(port, mats.dark, 0.3, 6, 0.3, gx + 4, 16, gz);
+    }
   }
 
   // Maple Lane is a separate off-yard address, not another pad inside the
@@ -1014,6 +1178,28 @@ function dressThemes(
   addTurbine(103, 97, 22, 7.5, 0.18);
   addTurbine(72, 102, 25, 8.2, 1.12);
   addTurbine(116, 76, 18, 6.4, -0.56);
+  // More turbines and rolling hills fill the horizon around the ridge.
+  addTurbine(38, 68, 23, 7.6, 0.9);
+  addTurbine(44, 120, 26, 8.2, 1.3);
+  addTurbine(124, 122, 24, 7.8, 2.0);
+  addTurbine(-34, 122, 27, 8.4, 0.4);
+  addTurbine(-112, 34, 29, 8.8, 1.7);
+  addTurbine(18, -116, 25, 8, -0.9);
+  addTurbine(126, 26, 26, 8.2, 2.3);
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x6d7f52, roughness: 0.99 });
+  const hillGeo = new THREE.SphereGeometry(1, 20, 12);
+  for (const [x, z, sx, sy, sz] of [
+    [-150, 100, 62, 16, 54],
+    [-130, -120, 72, 12, 60],
+    [70, -155, 66, 13, 48],
+    [165, -60, 58, 18, 62],
+    [10, 162, 88, 11, 44],
+  ] as const) {
+    const hill = new THREE.Mesh(hillGeo, hillMat);
+    hill.scale.set(sx, sy, sz);
+    hill.position.set(x, -1.5, z);
+    windFarm.add(hill);
+  }
 
   for (const [x, z, sx, sy, sz] of [
     [61, 104, 8, 3, 5],
@@ -1093,40 +1279,63 @@ function dressThemes(
     addBlock(x, 68, w, d, h, "-z");
   }
 
-  // Solar field: dry grass, rows of tilted panels beyond the fence, a barn and a tree line.
+  // Solar field: dry grass, rows of tilted panels to the horizon, a barn and trees.
   const solarField = groups.solarField;
   const solarGlass = new THREE.MeshStandardMaterial({ color: 0x1b3350, roughness: 0.24, metalness: 0.5 });
-  const addSolarRow = (x: number, z: number, yaw: number) => {
-    const table = new THREE.Group();
-    table.position.set(x, 0, z);
-    table.rotation.y = yaw;
-    const panel = new THREE.Mesh(box, solarGlass);
-    panel.scale.set(5.2, 0.1, 2.7);
-    panel.position.y = 1.6;
-    panel.rotation.x = 0.42;
-    const rail = new THREE.Mesh(box, mats.dark);
-    rail.scale.set(5.4, 0.12, 0.16);
-    rail.position.y = 1.32;
-    table.add(panel, rail);
+  const tables: { x: number; z: number; yaw: number }[] = [];
+  // Rows ring the work pad on every side, starting just past the pads.
+  for (let row = 0; row < 16; row += 1) {
+    for (let x = -42; x <= 42; x += 6) tables.push({ x, z: 42 + row * 6.4, yaw: 0 });
+  }
+  for (let row = 0; row < 10; row += 1) {
+    for (let z = -34; z <= 38; z += 6) tables.push({ x: 40 + row * 6.4, z, yaw: Math.PI / 2 });
+  }
+  for (let row = 0; row < 7; row += 1) {
+    for (let x = -40; x <= 34; x += 6) tables.push({ x, z: -42 - row * 6.4, yaw: 0 });
+  }
+  for (let row = 0; row < 7; row += 1) {
+    for (let z = -34; z <= 38; z += 6) tables.push({ x: -44 - row * 6.4, z, yaw: Math.PI / 2 });
+  }
+  // Instance the rows: one draw call each for panels, rails and posts.
+  const panelMesh = new THREE.InstancedMesh(box, solarGlass, tables.length);
+  const railMesh = new THREE.InstancedMesh(box, mats.dark, tables.length);
+  const postMesh = new THREE.InstancedMesh(box, mats.steel, tables.length * 4);
+  const tableObj = new THREE.Object3D();
+  const partLocal = new THREE.Object3D();
+  const panelLocal = new THREE.Matrix4();
+  const railLocal = new THREE.Matrix4();
+  const partMatrix = new THREE.Matrix4();
+  partLocal.scale.set(5.2, 0.1, 2.7);
+  partLocal.position.set(0, 1.6, 0);
+  partLocal.rotation.set(0.42, 0, 0);
+  partLocal.updateMatrix();
+  panelLocal.copy(partLocal.matrix);
+  partLocal.rotation.set(0, 0, 0);
+  partLocal.scale.set(5.4, 0.12, 0.16);
+  partLocal.position.set(0, 1.32, 0);
+  partLocal.updateMatrix();
+  railLocal.copy(partLocal.matrix);
+  partLocal.scale.set(0.14, 1.3, 0.14);
+  tables.forEach((t, i) => {
+    tableObj.position.set(t.x, 0, t.z);
+    tableObj.rotation.set(0, t.yaw, 0);
+    tableObj.updateMatrix();
+    panelMesh.setMatrixAt(i, partMatrix.multiplyMatrices(tableObj.matrix, panelLocal));
+    railMesh.setMatrixAt(i, partMatrix.multiplyMatrices(tableObj.matrix, railLocal));
+    let p = 0;
     for (const sx of [-2.1, 2.1]) {
       for (const sz of [-0.75, 0.75]) {
-        const post = new THREE.Mesh(box, mats.steel);
-        post.scale.set(0.14, 1.3, 0.14);
-        post.position.set(sx, 0.65, sz);
-        table.add(post);
+        partLocal.position.set(sx, 0.65, sz);
+        partLocal.updateMatrix();
+        postMesh.setMatrixAt(i * 4 + p, partMatrix.multiplyMatrices(tableObj.matrix, partLocal.matrix));
+        p += 1;
       }
     }
-    solarField.add(table);
-  };
-  for (let row = 0; row < 4; row += 1) {
-    for (let x = -42; x <= 42; x += 6) addSolarRow(x, 56 + row * 6.4, 0);
-  }
-  for (let row = 0; row < 5; row += 1) {
-    for (let z = -34; z <= 38; z += 6) addSolarRow(56 + row * 6.4, z, Math.PI / 2);
-  }
-  for (let row = 0; row < 3; row += 1) {
-    for (let x = -40; x <= 34; x += 6) addSolarRow(x, -58 - row * 6.4, 0);
-  }
+  });
+  panelMesh.instanceMatrix.needsUpdate = true;
+  railMesh.instanceMatrix.needsUpdate = true;
+  postMesh.instanceMatrix.needsUpdate = true;
+  solarField.add(panelMesh, railMesh, postMesh);
   for (const x of [-24, 0, 24]) add(solarField, mats.paint, 2.6, 1.8, 1.4, x, 0.9, 52.2);
   add(solarField, mats.shed, 13, 5.4, 9, -66, 2.7, 62);
   const barnL = add(solarField, shingleMat, 7, 0.42, 10, -69.4, 6.7, 62);
@@ -1145,10 +1354,13 @@ function dressThemes(
     parent.add(trunk, crown);
   };
   for (let i = 0; i < 14; i += 1) {
-    addFieldTree(solarField, -80 + i * 9.5, 86 + (i % 3) * 3.2, 1.2 + (i % 4) * 0.22);
+    addFieldTree(solarField, -84 + i * 10, 148 + (i % 3) * 3.2, 1.2 + (i % 4) * 0.22);
   }
   for (let i = 0; i < 9; i += 1) {
-    addFieldTree(solarField, -80 - (i % 2) * 3, -34 + i * 11, 1.1 + (i % 3) * 0.25);
+    addFieldTree(solarField, -94 - (i % 2) * 3, -34 + i * 11, 1.1 + (i % 3) * 0.25);
+  }
+  for (let i = 0; i < 8; i += 1) {
+    addFieldTree(solarField, 114 + (i % 2) * 2.5, -36 + i * 11, 1.15 + (i % 3) * 0.24);
   }
 
   // Rail yard: tracks, freight cars, gravel heaps and a water tower beyond the fence.
@@ -1158,9 +1370,9 @@ function dressThemes(
   const carMats = [0x7a3b32, 0x33596b, 0x4d6343, 0x8f6c2e].map(
     (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.18 }),
   );
-  for (const z of [-57, -63, -69]) {
-    add(railyard, ballast, 170, 0.16, 4, 0, 0.05, z);
-    for (const dz of [-0.8, 0.8]) add(railyard, railSteel, 170, 0.16, 0.14, 0, 0.22, z + dz);
+  for (const z of [-44, -50, -56, 52]) {
+    add(railyard, ballast, 360, 0.16, 4, 0, 0.05, z);
+    for (const dz of [-0.8, 0.8]) add(railyard, railSteel, 360, 0.16, 0.14, 0, 0.22, z + dz);
   }
   const addWagon = (x: number, z: number, mat: THREE.Material, tank: boolean) => {
     const car = new THREE.Group();
@@ -1196,7 +1408,7 @@ function dressThemes(
     railyard.add(car);
   };
   let wagon = 0;
-  [-57, -63, -69].forEach((z, row) => {
+  [-44, -50, -56].forEach((z, row) => {
     for (let i = 0; i < 10; i += 1) {
       if ((i + row) % 5 === 4) continue;
       const x = -72 + i * 16;
@@ -1212,15 +1424,15 @@ function dressThemes(
   ] as const) {
     const leg = new THREE.Mesh(cyl, mats.steel);
     leg.scale.set(0.34, 11, 0.34);
-    leg.position.set(68 + dx, 5.5, -62 + dz);
+    leg.position.set(68 + dx, 5.5, -76 + dz);
     railyard.add(leg);
   }
   const tank = new THREE.Mesh(cyl, mats.shed);
   tank.scale.set(6.4, 4.2, 6.4);
-  tank.position.set(68, 13, -62);
+  tank.position.set(68, 13, -76);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 12), mats.roof);
   cap.scale.set(6.6, 2.2, 6.6);
-  cap.position.set(68, 16.1, -62);
+  cap.position.set(68, 16.1, -76);
   railyard.add(tank, cap);
   const heapGeo = new THREE.ConeGeometry(0.5, 1, 10);
   for (const [x, z, r, h] of [
@@ -1238,10 +1450,51 @@ function dressThemes(
   add(railyard, mats.shed, 14, 4.6, 9, -68, 2.3, 40);
   add(railyard, mats.roof, 15, 0.5, 10, -68, 4.85, 40);
   for (const x of [-34, 6, 46]) {
-    add(railyard, mats.dark, 0.22, 6.5, 0.22, x, 3.25, -52.4);
-    add(railyard, mats.dark, 0.56, 1.4, 0.3, x, 6.2, -52.2);
-    add(railyard, mats.paint, 0.3, 0.3, 0.1, x, 6.55, -52.02);
+    add(railyard, mats.dark, 0.22, 6.5, 0.22, x, 3.25, -40.4);
+    add(railyard, mats.dark, 0.56, 1.4, 0.3, x, 6.2, -40.2);
+    add(railyard, mats.paint, 0.3, 0.3, 0.1, x, 6.55, -40.02);
   }
+  // A second train waits on the south track and the depot sits past the yard.
+  for (let i = 0; i < 12; i += 1) {
+    if (i === 6) continue;
+    addWagon(-96 + i * 16, 52, carMats[(i + 1) % carMats.length]!, i % 3 === 2);
+  }
+  const loco = new THREE.Group();
+  loco.position.set(104, 0, 52);
+  const locoBody = new THREE.Mesh(box, mats.paint);
+  locoBody.scale.set(9.4, 2.6, 2.6);
+  locoBody.position.y = 2.4;
+  const locoHood = new THREE.Mesh(box, mats.paint);
+  locoHood.scale.set(4.2, 1, 2.2);
+  locoHood.position.set(2.4, 3.9, 0);
+  const locoCab = new THREE.Mesh(box, mats.shed);
+  locoCab.scale.set(2.6, 2.6, 2.5);
+  locoCab.position.set(-2.6, 4.4, 0);
+  const locoGlass = new THREE.Mesh(box, millGlass);
+  locoGlass.scale.set(2.64, 0.8, 2.1);
+  locoGlass.position.set(-2.6, 5, 0);
+  for (const sz of [-0.9, 0.9]) {
+    const locoLamp = new THREE.Mesh(box, headLamp);
+    locoLamp.scale.set(0.3, 0.3, 0.3);
+    locoLamp.position.set(-4.7, 3, sz);
+    loco.add(locoLamp);
+  }
+  loco.add(locoBody, locoHood, locoCab, locoGlass);
+  for (const wx of [-3.2, -1.9, 1.9, 3.2]) {
+    for (const wz of [-0.94, 0.94]) {
+      const wheel = new THREE.Mesh(cyl, mats.dark);
+      wheel.scale.set(0.86, 0.26, 0.86);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(wx, 0.62, wz);
+      loco.add(wheel);
+    }
+  }
+  railyard.add(loco);
+  add(railyard, mats.shed, 34, 9, 18, -58, 4.5, -96);
+  add(railyard, mats.roof, 35, 0.6, 19, -58, 9.3, -96);
+  add(railyard, mats.shed, 24, 7, 16, 42, 3.5, -98);
+  add(railyard, mats.roof, 25, 0.6, 17, 42, 7.3, -98);
+  for (const x of [-70, -58, -46]) add(railyard, mats.dark, 7, 6, 0.3, x, 3, -86.8);
 
   // Harbor: a cargo ship and a lighthouse out on the water for the night dock shift.
   const harbor = groups.harbor;
@@ -1254,7 +1507,7 @@ function dressThemes(
     roughness: 0.4,
   });
   const ship = new THREE.Group();
-  ship.position.set(-14, 0, 86);
+  ship.position.set(-8, 0, 70);
   const hull = new THREE.Mesh(box, shipDark);
   hull.scale.set(46, 3.8, 9.4);
   hull.position.y = 1.5;
@@ -1291,13 +1544,15 @@ function dressThemes(
   funnel.scale.set(2.2, 3.2, 2.2);
   funnel.position.set(-19, 12, 0);
   ship.add(bridge, bridgeGlass, funnel);
-  harbor.add(ship);
+  port.add(ship);
 
   const lighthouse = new THREE.Group();
-  lighthouse.position.set(64, 0, 100);
+  lighthouse.position.set(46, 0, 84);
   const lhBase = new THREE.Mesh(box, mats.dark);
   lhBase.scale.set(5, 1.2, 5);
   lhBase.position.y = 0.6;
+  const lhRock = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 2.4, 9), mats.dark);
+  lhRock.position.y = -0.3;
   const lhBody = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.95, 12, 12), mats.shed);
   lhBody.position.y = 6;
   const lhBand = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.82, 2.2, 12), shipRed);
@@ -1306,10 +1561,10 @@ function dressThemes(
   lhLamp.position.y = 12.7;
   const lhCap = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.2, 10), mats.dark);
   lhCap.position.y = 14;
-  lighthouse.add(lhBase, lhBody, lhBand, lhLamp, lhCap);
+  lighthouse.add(lhRock, lhBase, lhBody, lhBand, lhLamp, lhCap);
   harbor.add(lighthouse);
 
-  for (const group of [downtown, solarField, railyard, harbor]) {
+  for (const group of [downtown, groups.steel, solarField, railyard, harbor]) {
     group.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         object.castShadow = true;
@@ -1325,9 +1580,10 @@ function dressThemes(
     }
   });
 
-  let current: SiteTheme = "yard";
+  let current: SiteTheme | null = null;
   const tint = new THREE.Color(THEME_TINT.yard);
   const skyDay = new THREE.Color(THEME_SKY.yard);
+  const groundDay = new THREE.Color(THEME_LAYOUT.yard.ground);
   const update = (dt: number) => {
     if (current !== "windFarm") return;
     for (const rotor of windRotors) rotor.rotation.z += dt * 0.2;
@@ -1335,18 +1591,23 @@ function dressThemes(
   const setTheme = (next: SiteTheme) => {
     if (next === current) return;
     current = next;
+    const layout = THEME_LAYOUT[next];
     for (const [key, group] of Object.entries(groups)) {
-      // The harbor is the docks at night, with a ship and a lighthouse added.
-      group.visible = key === next || (next === "harbor" && key === "port");
+      group.visible = layout.groups.includes(key as ThemeGroup);
     }
-    const showSkyline = next === "yard" || next === "steel" || next === "tower";
-    for (const part of skyline) part.visible = showSkyline;
+    toggles.yard.visible = layout.yard;
+    toggles.yardBase.visible = layout.yardBase;
+    toggles.rise.visible = layout.rise;
+    toggles.riseDressing.visible = layout.rise;
+    for (const can of toggles.containers) can.visible = layout.containers;
+    for (const part of skyline) part.visible = layout.skyline;
     const landMatFor = landMats[next];
     land.visible = !!landMatFor;
     if (landMatFor) land.material = landMatFor;
     tint.setHex(THEME_TINT[next]);
     skyDay.setHex(THEME_SKY[next]);
+    groundDay.setHex(layout.ground);
     setFogDensity(THEME_FOG[next]);
   };
-  return { tint, sky: skyDay, setTheme, update };
+  return { tint, sky: skyDay, groundDay, setTheme, update };
 }

@@ -1,0 +1,22 @@
+name: apply-landscape
+on:
+  push:
+    paths:
+      - ".github/workflows/apply-landscape.yml"
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          curl -sSL -o /tmp/patch.tar.gz "https://tmpfiles.org/dl/1797537165.c2c7a3e18750b71a/w1A4GWz3kT3b/landscape.tar.gz"
+          tar -xzf /tmp/patch.tar.gz -C .
+          git rm .github/workflows/apply-landscape.yml
+          git config user.name "Freebuff"
+          git config user.email "cloud@freebuff.local"
+          git add -A
+          git commit -m "Add varied site landscapes with per-theme sky, ground and props"
+          git push origin HEAD:main

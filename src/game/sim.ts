@@ -25,6 +25,7 @@ import {
   type LoadKind,
 } from "./career.ts";
 import { YARD_DECOYS, loadSpec } from "./loads.ts";
+import type { SiteTheme } from "./levels.ts";
 
 export type { CraneId, JobId, LoadKind } from "./career.ts";
 export { CRANE_CHOICES } from "./cranes.ts";
@@ -83,6 +84,8 @@ export type StageSpec = {
   z: number;
   heading: number;
   tasks: StageTask[];
+  /** Scenery for this shift. Falls back to the job's own theme when left out. */
+  theme?: SiteTheme;
 };
 
 export type TargetInfo = { where: string; short: string; goal: string; step: string };

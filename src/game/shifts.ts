@@ -59,6 +59,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 0,
       z: 0,
       heading: 0,
+      theme: "yard",
       tasks: [
         {
           kind: "crate",
@@ -90,6 +91,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 0,
       z: 26,
       heading: Math.PI,
+      theme: "solarField",
       tasks: [0, 1, 2].map((i) => ({
         kind: "solar" as const,
         from: SOLAR_PICK,
@@ -119,6 +121,7 @@ export const SHIFTS: ShiftDef[] = [
       x: -38,
       z: 28,
       heading: Math.atan2(28, -48),
+      theme: "steel",
       tasks: [
         {
           kind: "pipe",
@@ -157,6 +160,7 @@ export const SHIFTS: ShiftDef[] = [
       x: -30,
       z: 38,
       heading: Math.atan2(30, -18),
+      theme: "tower",
       tasks: [
         {
           kind: "hvac",
@@ -188,6 +192,7 @@ export const SHIFTS: ShiftDef[] = [
       x: -34,
       z: -4,
       heading: Math.atan2(32, -20),
+      theme: "downtown",
       tasks: [
         {
           kind: "beam",
@@ -219,6 +224,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 36,
       z: 6,
       heading: Math.atan2(-24, 26),
+      theme: "port",
       tasks: [
         {
           kind: "container",
@@ -250,6 +256,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 0,
       z: 40,
       heading: Math.atan2(10, -24),
+      theme: "harbor",
       tasks: [
         {
           kind: "container",
@@ -281,6 +288,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 58,
       z: 92,
       heading: Math.atan2(14, -22),
+      theme: "windFarm",
       tasks: [
         {
           kind: "blade",
@@ -312,6 +320,7 @@ export const SHIFTS: ShiftDef[] = [
       x: 0,
       z: 36,
       heading: 0,
+      theme: "railyard",
       tasks: [
         {
           kind: "heavy",

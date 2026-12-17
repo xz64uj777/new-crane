@@ -266,7 +266,6 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   moon.scale.set(7, 7, 1);
   scene.add(moon);
 
-  const daySky = new THREE.Color(0xd7e3ec);
   const nightSky = new THREE.Color(0x101820);
   const dayHemi = new THREE.Color(0xf2f7fb);
   const nightHemi = new THREE.Color(0x24344a);
@@ -284,7 +283,7 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
   return {
     applyNight(amount: number, floodBoost = 0) {
       const t = THREE.MathUtils.clamp(amount, 0, 1);
-      sky.copy(daySky).lerp(nightSky, t);
+      sky.copy(siteThemes.sky).lerp(nightSky, t);
       lights.fog.color.copy(sky);
       // Fog is tone-mapped in the shader; the clear colour is not. Hand the
       // clear the curve's output — still linear, because the renderer
@@ -300,10 +299,10 @@ export function dressSite(scene: THREE.Scene, lights: Lights): SiteLook {
         lights.renderer.setClearColor(sky, 1);
       }
       lights.fog.density = siteFogDensity + t * 0.0035;
-      lights.hemi.color.copy(dayHemi).lerp(nightHemi, t);
+      lights.hemi.color.copy(dayHemi).lerp(nightHemi, t).multiply(siteThemes.tint);
       lights.hemi.groundColor.copy(dayGround).lerp(nightGround, t);
       lights.hemi.intensity = 1.35 + (0.4 - 1.35) * t;
-      lights.sun.color.copy(daySun).lerp(nightSun, t);
+      lights.sun.color.copy(daySun).lerp(nightSun, t).multiply(siteThemes.tint);
       lights.sun.intensity = 1.25 + (0.36 - 1.25) * t;
       lights.lampA.intensity = 28 + t * 26;
       lights.lampB.intensity = 18 + t * 20;
@@ -597,9 +596,43 @@ const THEME_TINT: Record<SiteTheme, number> = {
   warehouse: 0xdfe2e4,
   steel: 0xd6cbb9,
   tower: 0xe6e9eb,
+  downtown: 0xdfe6ee,
   port: 0xcfdbe1,
+  harbor: 0xc6d4de,
   residential: 0xe4ded1,
   windFarm: 0xdde6dc,
+  solarField: 0xf0e4c8,
+  railyard: 0xd8d6cf,
+};
+
+/** Day sky colour per site, so each landscape has its own air. */
+const THEME_SKY: Record<SiteTheme, number> = {
+  yard: 0xd7e3ec,
+  warehouse: 0xcfd8df,
+  steel: 0xdccfb8,
+  tower: 0xc2d5e6,
+  downtown: 0xb6cade,
+  port: 0xcfdde4,
+  harbor: 0xb0c4d4,
+  residential: 0xe2e7e6,
+  windFarm: 0xcfdfe8,
+  solarField: 0xeedcb6,
+  railyard: 0xd2d5d0,
+};
+
+/** Base haze per site. Night adds a little on top. */
+const THEME_FOG: Record<SiteTheme, number> = {
+  yard: 0.004,
+  warehouse: 0.005,
+  steel: 0.005,
+  tower: 0.003,
+  downtown: 0.0032,
+  port: 0.0045,
+  harbor: 0.005,
+  residential: 0.012,
+  windFarm: 0.0028,
+  solarField: 0.005,
+  railyard: 0.006,
 };
 
 /**
@@ -618,14 +651,47 @@ function dressThemes(
     warehouse: new THREE.Group(),
     steel: new THREE.Group(),
     tower: new THREE.Group(),
+    downtown: new THREE.Group(),
     port: new THREE.Group(),
+    harbor: new THREE.Group(),
     residential: new THREE.Group(),
     windFarm: new THREE.Group(),
+    solarField: new THREE.Group(),
+    railyard: new THREE.Group(),
   };
   for (const group of Object.values(groups)) {
     group.visible = false;
     scene.add(group);
   }
+
+  // Land ring beyond the fence replaces the bare dirt skirt with each site's
+  // own ground: grass, ballast, paving or dry field.
+  const landMat = (color: number) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.98,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+  const landMats: Partial<Record<SiteTheme, THREE.Material>> = {
+    warehouse: landMat(0x857b6b),
+    steel: landMat(0x7b6c5c),
+    tower: landMat(0x6b6e72),
+    downtown: landMat(0x565b61),
+    port: landMat(0x6e6d67),
+    harbor: landMat(0x656964),
+    residential: landMat(0x55764b),
+    windFarm: landMat(0x778656),
+    solarField: landMat(0x97985d),
+    railyard: landMat(0x6c675f),
+  };
+  const land = new THREE.Mesh(new THREE.RingGeometry(50, 190, 48), mats.slab);
+  land.rotation.x = -Math.PI / 2;
+  land.position.y = 0.012;
+  land.receiveShadow = true;
+  land.visible = false;
+  scene.add(land);
 
   const add = (
     parent: THREE.Group,
@@ -880,7 +946,7 @@ function dressThemes(
   const turbineBlade = new THREE.MeshStandardMaterial({ color: 0xd2d8d5, roughness: 0.52, metalness: 0.12 });
   const ridge = new THREE.Mesh(new THREE.CircleGeometry(44, 48), ridgeGrass);
   ridge.rotation.x = -Math.PI / 2;
-  ridge.position.set(92, 0.015, 88);
+  ridge.position.set(92, 0.03, 88);
   windFarm.add(ridge);
   add(windFarm, driveMat, 26, 0.16, 23, 92, 0.07, 84);
 
@@ -968,6 +1034,290 @@ function dressThemes(
     }
   });
 
+  // Downtown: taller city blocks ring the fence on every side.
+  const downtown = groups.downtown;
+  const towerWalls = [0x8f9aa4, 0x9aa3ab, 0x7f8a94, 0xa8a69e, 0x6f7d88].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, metalness: 0.06 }),
+  );
+  const cityGlass = new THREE.MeshStandardMaterial({ color: 0x243344, roughness: 0.2, metalness: 0.5 });
+  const addBlock = (
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    face: "+z" | "-z" | "+x" | "-x",
+  ) => {
+    const wall = towerWalls[(Math.abs(Math.round(x + z)) + Math.round(h)) % towerWalls.length]!;
+    add(downtown, wall, w, h, d, x, h / 2, z);
+    add(downtown, mats.roof, w + 0.8, 0.5, d + 0.8, x, h + 0.25, z);
+    const glassFront = face === "+z" || face === "-z";
+    for (let y = 4; y < h - 1.5; y += 3.4) {
+      if (glassFront) {
+        const gz = z + (face === "+z" ? d / 2 + 0.06 : -d / 2 - 0.06);
+        add(downtown, cityGlass, w * 0.78, 1.1, 0.14, x, y, gz);
+      } else {
+        const gx = x + (face === "+x" ? w / 2 + 0.06 : -w / 2 - 0.06);
+        add(downtown, cityGlass, 0.14, 1.1, d * 0.78, gx, y, z);
+      }
+    }
+    if (h > 30) add(downtown, mats.dark, 0.3, 4, 0.3, x + w * 0.2, h + 2.4, z);
+  };
+  for (const [x, w, d, h] of [
+    [-58, 14, 12, 34],
+    [-40, 12, 12, 46],
+    [-22, 14, 13, 26],
+    [-2, 12, 12, 40],
+    [18, 14, 12, 30],
+    [38, 12, 12, 48],
+    [58, 14, 13, 28],
+  ] as const) {
+    addBlock(x, -68, w, d, h, "+z");
+  }
+  for (const [z, w, d, h] of [
+    [-32, 12, 14, 26],
+    [-8, 12, 14, 36],
+    [18, 12, 14, 22],
+    [42, 12, 14, 30],
+  ] as const) {
+    addBlock(68, z, w, d, h, "-x");
+    addBlock(-68, z, w, d, h, "+x");
+  }
+  for (const [x, w, d, h] of [
+    [-40, 14, 12, 22],
+    [-18, 12, 12, 32],
+    [4, 14, 12, 26],
+    [28, 12, 12, 38],
+    [50, 12, 12, 20],
+  ] as const) {
+    addBlock(x, 68, w, d, h, "-z");
+  }
+
+  // Solar field: dry grass, rows of tilted panels beyond the fence, a barn and a tree line.
+  const solarField = groups.solarField;
+  const solarGlass = new THREE.MeshStandardMaterial({ color: 0x1b3350, roughness: 0.24, metalness: 0.5 });
+  const addSolarRow = (x: number, z: number, yaw: number) => {
+    const table = new THREE.Group();
+    table.position.set(x, 0, z);
+    table.rotation.y = yaw;
+    const panel = new THREE.Mesh(box, solarGlass);
+    panel.scale.set(5.2, 0.1, 2.7);
+    panel.position.y = 1.6;
+    panel.rotation.x = 0.42;
+    const rail = new THREE.Mesh(box, mats.dark);
+    rail.scale.set(5.4, 0.12, 0.16);
+    rail.position.y = 1.32;
+    table.add(panel, rail);
+    for (const sx of [-2.1, 2.1]) {
+      for (const sz of [-0.75, 0.75]) {
+        const post = new THREE.Mesh(box, mats.steel);
+        post.scale.set(0.14, 1.3, 0.14);
+        post.position.set(sx, 0.65, sz);
+        table.add(post);
+      }
+    }
+    solarField.add(table);
+  };
+  for (let row = 0; row < 4; row += 1) {
+    for (let x = -42; x <= 42; x += 6) addSolarRow(x, 56 + row * 6.4, 0);
+  }
+  for (let row = 0; row < 5; row += 1) {
+    for (let z = -34; z <= 38; z += 6) addSolarRow(56 + row * 6.4, z, Math.PI / 2);
+  }
+  for (let row = 0; row < 3; row += 1) {
+    for (let x = -40; x <= 34; x += 6) addSolarRow(x, -58 - row * 6.4, 0);
+  }
+  for (const x of [-24, 0, 24]) add(solarField, mats.paint, 2.6, 1.8, 1.4, x, 0.9, 52.2);
+  add(solarField, mats.shed, 13, 5.4, 9, -66, 2.7, 62);
+  const barnL = add(solarField, shingleMat, 7, 0.42, 10, -69.4, 6.7, 62);
+  barnL.rotation.z = 0.42;
+  const barnR = add(solarField, shingleMat, 7, 0.42, 10, -62.6, 6.7, 62);
+  barnR.rotation.z = -0.42;
+  add(solarField, trimMat, 3, 3.6, 0.2, -66, 1.8, 57.4);
+  add(solarField, doorMat, 2.2, 2.9, 0.1, -66, 1.5, 57.28);
+  const addFieldTree = (parent: THREE.Group, x: number, z: number, s: number) => {
+    const trunk = new THREE.Mesh(cyl, barkMat);
+    trunk.scale.set(0.42 * s, 4.2 * s, 0.42 * s);
+    trunk.position.set(x, 2.1 * s, z);
+    const crown = new THREE.Mesh(treeLeaves, foliageMat);
+    crown.scale.set(1.15 * s, 1.3 * s, 1.1 * s);
+    crown.position.set(x, 5.5 * s, z);
+    parent.add(trunk, crown);
+  };
+  for (let i = 0; i < 14; i += 1) {
+    addFieldTree(solarField, -80 + i * 9.5, 86 + (i % 3) * 3.2, 1.2 + (i % 4) * 0.22);
+  }
+  for (let i = 0; i < 9; i += 1) {
+    addFieldTree(solarField, -80 - (i % 2) * 3, -34 + i * 11, 1.1 + (i % 3) * 0.25);
+  }
+
+  // Rail yard: tracks, freight cars, gravel heaps and a water tower beyond the fence.
+  const railyard = groups.railyard;
+  const ballast = new THREE.MeshStandardMaterial({ color: 0x6b655d, roughness: 0.98 });
+  const railSteel = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.42, metalness: 0.55 });
+  const carMats = [0x7a3b32, 0x33596b, 0x4d6343, 0x8f6c2e].map(
+    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.18 }),
+  );
+  for (const z of [-57, -63, -69]) {
+    add(railyard, ballast, 170, 0.16, 4, 0, 0.05, z);
+    for (const dz of [-0.8, 0.8]) add(railyard, railSteel, 170, 0.16, 0.14, 0, 0.22, z + dz);
+  }
+  const addWagon = (x: number, z: number, mat: THREE.Material, tank: boolean) => {
+    const car = new THREE.Group();
+    car.position.set(x, 0, z);
+    const frame = new THREE.Mesh(box, mats.dark);
+    frame.scale.set(10.4, 0.34, 2.6);
+    frame.position.y = 0.86;
+    car.add(frame);
+    if (tank) {
+      const drum = new THREE.Mesh(cyl, mat);
+      drum.scale.set(3.2, 9.4, 3.2);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.y = 2.55;
+      car.add(drum);
+    } else {
+      const body = new THREE.Mesh(box, mat);
+      body.scale.set(9.6, 3, 2.5);
+      body.position.y = 2.5;
+      const lid = new THREE.Mesh(box, mats.dark);
+      lid.scale.set(9.8, 0.16, 2.66);
+      lid.position.y = 4.06;
+      car.add(body, lid);
+    }
+    for (const wx of [-3.7, -2.5, 2.5, 3.7]) {
+      for (const wz of [-0.92, 0.92]) {
+        const wheel = new THREE.Mesh(cyl, mats.dark);
+        wheel.scale.set(0.86, 0.26, 0.86);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.set(wx, 0.62, wz);
+        car.add(wheel);
+      }
+    }
+    railyard.add(car);
+  };
+  let wagon = 0;
+  [-57, -63, -69].forEach((z, row) => {
+    for (let i = 0; i < 10; i += 1) {
+      if ((i + row) % 5 === 4) continue;
+      const x = -72 + i * 16;
+      addWagon(x, z, carMats[wagon % carMats.length]!, wagon % 4 === 1);
+      wagon += 1;
+    }
+  });
+  for (const [dx, dz] of [
+    [-2, -2],
+    [2, -2],
+    [-2, 2],
+    [2, 2],
+  ] as const) {
+    const leg = new THREE.Mesh(cyl, mats.steel);
+    leg.scale.set(0.34, 11, 0.34);
+    leg.position.set(68 + dx, 5.5, -62 + dz);
+    railyard.add(leg);
+  }
+  const tank = new THREE.Mesh(cyl, mats.shed);
+  tank.scale.set(6.4, 4.2, 6.4);
+  tank.position.set(68, 13, -62);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 12), mats.roof);
+  cap.scale.set(6.6, 2.2, 6.6);
+  cap.position.set(68, 16.1, -62);
+  railyard.add(tank, cap);
+  const heapGeo = new THREE.ConeGeometry(0.5, 1, 10);
+  for (const [x, z, r, h] of [
+    [-64, -12, 13, 5],
+    [-70, 4, 10, 4],
+    [-63, 22, 15, 6],
+    [66, 12, 12, 5],
+    [72, 30, 9, 3.6],
+  ] as const) {
+    const heap = new THREE.Mesh(heapGeo, ballast);
+    heap.scale.set(r, h, r);
+    heap.position.set(x, h / 2, z);
+    railyard.add(heap);
+  }
+  add(railyard, mats.shed, 14, 4.6, 9, -68, 2.3, 40);
+  add(railyard, mats.roof, 15, 0.5, 10, -68, 4.85, 40);
+  for (const x of [-34, 6, 46]) {
+    add(railyard, mats.dark, 0.22, 6.5, 0.22, x, 3.25, -52.4);
+    add(railyard, mats.dark, 0.56, 1.4, 0.3, x, 6.2, -52.2);
+    add(railyard, mats.paint, 0.3, 0.3, 0.1, x, 6.55, -52.02);
+  }
+
+  // Harbor: a cargo ship and a lighthouse out on the water for the night dock shift.
+  const harbor = groups.harbor;
+  const shipDark = new THREE.MeshStandardMaterial({ color: 0x2b333b, roughness: 0.7, metalness: 0.25 });
+  const shipRed = new THREE.MeshStandardMaterial({ color: 0x7a3a30, roughness: 0.72, metalness: 0.18 });
+  const harborLamp = new THREE.MeshStandardMaterial({
+    color: 0xffe9b0,
+    emissive: 0xffd98a,
+    emissiveIntensity: 1.4,
+    roughness: 0.4,
+  });
+  const ship = new THREE.Group();
+  ship.position.set(-14, 0, 86);
+  const hull = new THREE.Mesh(box, shipDark);
+  hull.scale.set(46, 3.8, 9.4);
+  hull.position.y = 1.5;
+  const bow = new THREE.Mesh(box, shipDark);
+  bow.scale.set(6, 3.8, 6.4);
+  bow.position.set(23, 1.5, 0);
+  bow.rotation.y = Math.PI / 4;
+  const boot = new THREE.Mesh(box, shipRed);
+  boot.scale.set(46.2, 1.2, 9.6);
+  boot.position.y = 0.1;
+  ship.add(hull, bow, boot);
+  for (let i = 0; i < 5; i += 1) {
+    const canA = new THREE.Mesh(box, mats.containers[i % mats.containers.length]!);
+    canA.scale.set(5.6, 2.7, 2.6);
+    canA.position.set(-10 + i * 6.1, 4.9, -2.2);
+    const canB = new THREE.Mesh(box, mats.containers[(i + 2) % mats.containers.length]!);
+    canB.scale.set(5.6, 2.7, 2.6);
+    canB.position.set(-10 + i * 6.1, 4.9, 2.2);
+    ship.add(canA, canB);
+    if (i % 2 === 0) {
+      const top = new THREE.Mesh(box, mats.containers[(i + 1) % mats.containers.length]!);
+      top.scale.set(5.6, 2.7, 2.6);
+      top.position.set(-10 + i * 6.1, 7.65, 0);
+      ship.add(top);
+    }
+  }
+  const bridge = new THREE.Mesh(box, mats.shed);
+  bridge.scale.set(5, 7.5, 8);
+  bridge.position.set(-19, 6.8, 0);
+  const bridgeGlass = new THREE.Mesh(box, cityGlass);
+  bridgeGlass.scale.set(5.12, 1.1, 7.4);
+  bridgeGlass.position.set(-19, 9.2, 0);
+  const funnel = new THREE.Mesh(cyl, shipRed);
+  funnel.scale.set(2.2, 3.2, 2.2);
+  funnel.position.set(-19, 12, 0);
+  ship.add(bridge, bridgeGlass, funnel);
+  harbor.add(ship);
+
+  const lighthouse = new THREE.Group();
+  lighthouse.position.set(64, 0, 100);
+  const lhBase = new THREE.Mesh(box, mats.dark);
+  lhBase.scale.set(5, 1.2, 5);
+  lhBase.position.y = 0.6;
+  const lhBody = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.95, 12, 12), mats.shed);
+  lhBody.position.y = 6;
+  const lhBand = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.82, 2.2, 12), shipRed);
+  lhBand.position.y = 7.4;
+  const lhLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.4, 10), harborLamp);
+  lhLamp.position.y = 12.7;
+  const lhCap = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.2, 10), mats.dark);
+  lhCap.position.y = 14;
+  lighthouse.add(lhBase, lhBody, lhBand, lhLamp, lhCap);
+  harbor.add(lighthouse);
+
+  for (const group of [downtown, solarField, railyard, harbor]) {
+    group.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+  }
+
   residential.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.castShadow = true;
@@ -977,6 +1327,7 @@ function dressThemes(
 
   let current: SiteTheme = "yard";
   const tint = new THREE.Color(THEME_TINT.yard);
+  const skyDay = new THREE.Color(THEME_SKY.yard);
   const update = (dt: number) => {
     if (current !== "windFarm") return;
     for (const rotor of windRotors) rotor.rotation.z += dt * 0.2;
@@ -984,11 +1335,18 @@ function dressThemes(
   const setTheme = (next: SiteTheme) => {
     if (next === current) return;
     current = next;
-    for (const [key, group] of Object.entries(groups)) group.visible = key === next;
+    for (const [key, group] of Object.entries(groups)) {
+      // The harbor is the docks at night, with a ship and a lighthouse added.
+      group.visible = key === next || (next === "harbor" && key === "port");
+    }
     const showSkyline = next === "yard" || next === "steel" || next === "tower";
     for (const part of skyline) part.visible = showSkyline;
+    const landMatFor = landMats[next];
+    land.visible = !!landMatFor;
+    if (landMatFor) land.material = landMatFor;
     tint.setHex(THEME_TINT[next]);
-    setFogDensity(next === "residential" ? 0.012 : next === "windFarm" ? 0.0028 : 0.004);
+    skyDay.setHex(THEME_SKY[next]);
+    setFogDensity(THEME_FOG[next]);
   };
-  return { tint, setTheme, update };
+  return { tint, sky: skyDay, setTheme, update };
 }

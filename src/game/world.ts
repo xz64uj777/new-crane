@@ -834,8 +834,8 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
     const wantNight = sim.night ? 1 : 0;
     nightMix += (wantNight - nightMix) * Math.min(1, frameDt * 1.4);
     elapsed += frameDt;
+    site.setTheme(sim.stage?.theme ?? levelOf(sim.career.job).theme);
     site.applyNight(nightMix, sim.lightsOn ? 1 : 0);
-    site.setTheme(levelOf(sim.career.job).theme);
     site.update(frameDt);
     setBeaconPulse(craneModel, nightMix, elapsed);
     const face = sim.bodyHeading();

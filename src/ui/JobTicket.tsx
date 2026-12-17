@@ -50,7 +50,9 @@ export function JobTicket({ shift, snapshot, best }: JobTicketProps) {
 
       <div className="ticket-meta">
         <div>
-          <span className="meta-label">LOAD</span>
+          <span className="meta-label">
+            LOAD{snapshot.taskCount > 1 ? ` · ${snapshot.taskNo} OF ${snapshot.taskCount}` : ""}
+          </span>
           <strong>
             {spec.label} · {spec.weight.toFixed(1)} t
           </strong>

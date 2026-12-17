@@ -48,19 +48,65 @@ export type CraneState = "driving" | "lifting";
 
 export type Pad = { x: number; z: number };
 
-/** Per-shift layout: where the crane starts, where the load sits, and the ring. */
+/** What a piece lands on. The yard draws this target and its marker. */
+export type TargetStyle =
+  | "ring"
+  | "solar"
+  | "pipeRack"
+  | "roofCurb"
+  | "roofFrame"
+  | "containerStack"
+  | "trailer"
+  | "bladeCradle"
+  | "lowboyBed";
+
+/** One lift-and-set job inside a shift. */
+export type StageTask = {
+  /** Load for this piece. */
+  kind: LoadKind;
+  /** Pickup spot on the ground, in metres. */
+  from: { x: number; z: number };
+  /** Set spot. y is the surface the piece rests on. */
+  to: { x: number; z: number; y: number };
+  /** Centre tolerance for the set, in metres. */
+  tol: number;
+  /** What the piece lands on. */
+  target: TargetStyle;
+  /** Direction the placed piece faces, in radians. */
+  yaw?: number;
+};
+
+/** Per-shift layout: where the crane starts and the pieces to move. */
 export type StageSpec = {
   /** Crane start point on the job site, in metres. */
   x: number;
   z: number;
   heading: number;
-  /** Index in PADS of the pickup spot for the wanted load. */
-  from: number;
-  /** Index in PADS of the amber set ring. */
-  to: number;
-  /** Radius of the set ring, in metres. */
-  ring: number;
+  tasks: StageTask[];
 };
+
+export type TargetInfo = { where: string; short: string; goal: string; step: string };
+
+/** Words for each target type, used by the HUD, messages, and result card. */
+export const TARGET_INFO: Record<TargetStyle, TargetInfo> = {
+  ring: { where: "SET", short: "ring", goal: "in the amber ring", step: "Set it in the ring" },
+  solar: { where: "RACK", short: "rack", goal: "on the solar rack", step: "Set the panel on the rack" },
+  pipeRack: { where: "RACK", short: "rack", goal: "on the pipe rack", step: "Set the pipe on the rack" },
+  roofCurb: { where: "ROOF", short: "roof", goal: "on the roof", step: "Set the unit on the roof" },
+  roofFrame: { where: "ROOF", short: "roof", goal: "on the roof", step: "Set the beam on the roof" },
+  containerStack: { where: "STACK", short: "stack", goal: "on top of the container", step: "Stack it on the container" },
+  trailer: { where: "TRAILER", short: "trailer", goal: "on the trailer", step: "Load it on the trailer" },
+  bladeCradle: { where: "CRADLE", short: "cradle", goal: "in the blade cradle", step: "Set the blade in the cradle" },
+  lowboyBed: { where: "LOWBOY", short: "lowboy", goal: "on the lowboy", step: "Load it on the lowboy" },
+};
+
+/** Where the lowboy trailer waits after it drops the crawler on a shift. */
+export const LOWBOY_PARK = { x: 4, z: -6, heading: 0 } as const;
+/** Centre of the parked lowboy's deck, and the top of its bed. */
+export const LOWBOY_BED = { x: 4, z: -1.8, y: 0.99 } as const;
+
+/** A piece already set on its target for the current shift. */
+export type PlacedPiece = { kind: LoadKind; x: number; y: number; z: number; yaw: number };
 
 export const YARD_BLOCKS: { x: number; z: number; hx: number; hz: number }[] = [
   { x: -24, z: -20, hx: 1.5, hz: 3.3 },
@@ -229,8 +275,17 @@ export class CraneSim {
   best = 0;
   career: CareerState = readCareerStore();
   practicing = false;
-  /** Shift layout: start point, pickup pad, ring pad, and ring radius. Null in career play. */
+  /** Shift layout: start point and the list of pieces to move. Null in career play. */
   stage: StageSpec | null = null;
+  /** Index of the task being worked now. */
+  taskIndex = 0;
+  /** Pieces already set on their targets for this shift. */
+  placed: PlacedPiece[] = [];
+  /** Running totals across every piece in the shift, for the result card. */
+  private runWorst = 0;
+  private runImpact = 0;
+  private runSway = 0;
+  private runChart = 0;
   /** Real career, held aside while a test job is loaded. */
   private careerHold: CareerState | null = null;
   careerBeat: string | null = null;
@@ -322,9 +377,16 @@ export class CraneSim {
     return this.career.roofActive;
   }
 
-  /** Centre tolerance of the active job's set ring, in metres. */
+  /** Centre tolerance of the active job's set spot, in metres. */
   get setTolerance() {
-    return this.stage ? this.stage.ring : activeOffer(this.career).ring;
+    if (this.stage) return this.stageTask()?.tol ?? 1;
+    return activeOffer(this.career).ring;
+  }
+
+  /** The task in the current shift that is being worked now, or null in career play. */
+  stageTask(): StageTask | null {
+    if (!this.stage) return null;
+    return this.stage.tasks[this.taskIndex] ?? null;
   }
 
   get atMapleSetup() {
@@ -376,11 +438,22 @@ export class CraneSim {
     this.message = `${CRANES[id].label} practice. Nothing is saved.`;
   }
 
+  /** Clear the running totals for a fresh shift. */
+  private resetRun() {
+    this.runWorst = 0;
+    this.runImpact = 0;
+    this.runSway = 0;
+    this.runChart = 0;
+  }
+
   /** Load any job on any crane with an optional shift layout. The saved career is put back when the shift ends. */
   practiceJob(job: JobId, crane: CraneId, stage: StageSpec | null = null) {
     if (!this.careerHold) this.careerHold = this.career;
     const held = this.careerHold;
     this.stage = stage;
+    this.taskIndex = 0;
+    this.placed = [];
+    this.resetRun();
     this.practicing = true;
     this.career = {
       ...held,
@@ -424,6 +497,9 @@ export class CraneSim {
 
   clockIn() {
     this.stage = null;
+    this.taskIndex = 0;
+    this.placed = [];
+    this.resetRun();
     if (this.careerHold) {
       this.career = this.careerHold;
       this.careerHold = null;
@@ -540,7 +616,7 @@ export class CraneSim {
   }
 
   private applyContract() {
-    this.to = this.stage ? this.stage.to : activeOffer(this.career).pad;
+    this.to = this.stage ? 0 : activeOffer(this.career).pad;
   }
 
   private say(text: string) {
@@ -597,6 +673,9 @@ export class CraneSim {
   resetCareer() {
     this.practicing = false;
     this.stage = null;
+    this.taskIndex = 0;
+    this.placed = [];
+    this.resetRun();
     this.careerHold = null;
     this.career = freshCareer();
     this.crane = this.career.crane;
@@ -665,18 +744,68 @@ export class CraneSim {
     return FLOOR;
   }
 
+  /** Floor under a point: the target deck when the hook is over it, otherwise the ground. */
+  private floorAt(hx: number, hz: number): number {
+    const task = this.stageTask();
+    if (task) {
+      if (task.to.y <= 0.01) return 0;
+      // Elevated targets have a small footprint: the roof, the deck, the cradle.
+      const reach = Math.max(task.tol + 0.9, 1.6);
+      return Math.hypot(hx - task.to.x, hz - task.to.z) <= reach ? task.to.y : 0;
+    }
+    if (this.roofActive) {
+      const deck = this.roofDeck();
+      return Math.hypot(hx - deck.x, hz - deck.z) < this.setTolerance ? deck.y : 0;
+    }
+    return 0;
+  }
+
+  /** Where the wanted piece for the current task waits to be picked up. */
+  pickSpot() {
+    const task = this.stageTask();
+    if (task) return { x: task.from.x, y: 0, z: task.from.z };
+    const pad = PADS[this.from] ?? PADS[8]!;
+    return { x: pad.x, y: 0, z: pad.z };
+  }
+
+  /** True when a block or building stands at this ground point. */
+  isBlocked(x: number, z: number) {
+    return this.hitsYard(x, z);
+  }
+
   /** Exact place the current load has to land, and how far the hook is from it. */
   setSpot() {
     const offer = activeOffer(this.career);
     const name = loadSpec(offer.kind).label;
+    const task = this.stageTask();
+    if (task) {
+      const info = TARGET_INFO[task.target];
+      return {
+        x: task.to.x,
+        z: task.to.z,
+        y: task.to.y,
+        name,
+        where: info.where,
+        short: info.short,
+        goal: info.goal,
+        step: info.step,
+        target: task.target,
+        meters: Math.hypot(this.hx - task.to.x, this.hz - task.to.z),
+      };
+    }
     if (this.roofActive) {
       const deck = this.roofDeck();
+      const roofline = deck.y > 10;
       return {
         x: deck.x,
         z: deck.z,
         y: deck.y,
         name,
-        where: deck.y > 10 ? "ROOF" : "FLOOR",
+        where: roofline ? "ROOF" : "FLOOR",
+        short: "ring",
+        goal: roofline ? "in the ring on the roof" : "in the ring on the floor",
+        step: "Set it in the ring",
+        target: "ring" as TargetStyle,
         meters: Math.hypot(this.hx - deck.x, this.hz - deck.z),
       };
     }
@@ -687,6 +816,10 @@ export class CraneSim {
       y: 0,
       name,
       where: "SET",
+      short: "ring",
+      goal: "in the amber ring",
+      step: "Set it in the ring",
+      target: "ring" as TargetStyle,
       meters: Math.hypot(this.hx - pad.x, this.hz - pad.z),
     };
   }
@@ -838,10 +971,11 @@ export class CraneSim {
       this.padClear = 0;
       this.boomClear = 0;
     }
-    const wanted = activeOffer(this.career).kind;
+    const task = this.stageTask();
+    const wanted = task ? task.kind : activeOffer(this.career).kind;
     const [decoyA, decoyB] = YARD_DECOYS[wanted];
     const defaultFrom = windFarm ? 10 : residential ? 9 : 8;
-    const source = PADS[this.stage ? this.stage.from : defaultFrom]!;
+    const source: { x: number; z: number } = task ? task.from : PADS[defaultFrom]!;
     const main = { kind: wanted, x: source.x, z: source.z };
     // Decoys keep their offsets from the pick spot, so a moved pickup still reads as a stocked pad.
     const decoys = windFarm
@@ -871,7 +1005,7 @@ export class CraneSim {
     this.cx = main.x;
     this.cz = main.z;
     this.cy = this.restY(wanted);
-    this.from = this.stage ? this.stage.from : defaultFrom;
+    this.from = defaultFrom;
     this.applyContract();
     this.attached = false;
     this.airborne = false;
@@ -908,7 +1042,7 @@ export class CraneSim {
     if (!piece) return;
     piece.x = home ? piece.homeX : this.hx;
     piece.z = home ? piece.homeZ : this.hz;
-    piece.y = this.restY(piece.kind);
+    piece.y = (this.stage && !home ? this.floorAt(piece.x, piece.z) : 0) + this.restY(piece.kind);
     this.cx = piece.x;
     this.cz = piece.z;
     this.cy = piece.y;
@@ -916,6 +1050,8 @@ export class CraneSim {
   }
 
   spawnNext() {
+    // Shift results stay on the last set so the result card never resets itself.
+    if (this.stage) return;
     // A follow leg or new contract can require a different physical load.
     // Rebuild the stock yard from the active offer instead of leaving the last
     // delivered piece behind as the next mission's cargo.
@@ -997,9 +1133,7 @@ export class CraneSim {
     // Holding DOWN must not tension the cable and drag the load sideways. A
     // deliberate hoist-up releases the ground hold so it can be picked back up.
     const grounded = this.attached && (this.landed || !this.airborne);
-    const deck = this.roofActive ? this.roofDeck() : null;
-    const onDeck = !!deck && Math.hypot(this.hx - deck.x, this.hz - deck.z) < this.setTolerance;
-    const floorHook = (onDeck && deck ? deck.y : 0) + this.hang + this.restY(this.load);
+    const floorHook = this.floorAt(this.hx, this.hz) + this.hang + this.restY(this.load);
     if (grounded && hoist <= 0.02) {
       this.hy = floorHook;
       this.cable = Math.max(this.cableMin, Math.hypot(b.x - this.hx, b.y - floorHook, b.z - this.hz));
@@ -1219,18 +1353,20 @@ export class CraneSim {
     const haul = Math.hypot(piece.x - spot.x, piece.z - spot.z) > this.workReach();
     this.message = this.limitState === "ok"
       ? haul
-        ? `${noun} on the hook. Stow the pads and drive it to the ring.`
-        : `${noun} on the hook. Set it in the amber ring.`
+        ? `${noun} on the hook. Stow the pads and drive it to the ${spot.short}.`
+        : `${noun} on the hook. Set it ${spot.goal}.`
       : this.message;
   }
 
   requestRelease() {
     if (!this.attached) return;
+    const target = this.setSpot();
     if (!this.landed) {
-      this.message = "Lower the load fully into the amber set zone before releasing.";
+      this.message = this.stage
+        ? `Lower the load fully onto the ${target.short} before releasing.`
+        : "Lower the load fully into the amber set zone before releasing.";
       return;
     }
-    const target = this.roofActive ? this.roofDeck() : PADS[this.to]!;
     const off = Math.hypot(this.hx - target.x, this.hz - target.z);
     if (off < this.setTolerance) {
       this.succeed(off);
@@ -1248,7 +1384,9 @@ export class CraneSim {
     this.limitHold = 0;
     this.warn = false;
     this.shiftRoll(0, 0.35);
-    this.message = `Load released ${off.toFixed(1)} m outside the ring. No payment. Reposition and try again.`;
+    this.message = this.stage
+      ? `Load released ${off.toFixed(1)} m outside the ${target.short}. Hoist it and try again.`
+      : `Load released ${off.toFixed(1)} m outside the ring. No payment. Reposition and try again.`;
   }
 
   /** Signed corrections from the hook to the closest pickup, in crane-control axes. */
@@ -1331,9 +1469,9 @@ export class CraneSim {
       }
       const fx = -Math.sin(this.heading);
       const fz = -Math.cos(this.heading);
-      this.haulX = this.truckX + fx * 14;
-      this.haulZ = this.truckZ + fz * 14;
-      this.haulH = this.heading;
+      this.haulX = this.stage ? LOWBOY_PARK.x : this.truckX + fx * 14;
+      this.haulZ = this.stage ? LOWBOY_PARK.z : this.truckZ + fz * 14;
+      this.haulH = this.stage ? LOWBOY_PARK.heading : this.heading;
       this.truckX = LOWBOY_DROP.x;
       this.truckZ = LOWBOY_DROP.z;
       this.hauling = false;
@@ -1720,45 +1858,77 @@ export class CraneSim {
     const limit = this.load === "heavy" ? this.tuning().impact / 1.6 : this.tuning().impact;
     if (!gentle && this.airborne && bottom < 3.4 && !this.roofActive && this.hookSpeed > limit * 0.72) this.warn = true;
 
-    if (this.roofActive && this.airborne) {
-      const deck = this.roofDeck();
-      const flat = Math.hypot(this.hx - deck.x, this.hz - deck.z);
-      if (flat < this.setTolerance && bottom < deck.y + 0.45 && bottom > deck.y - 1.1) {
+    if (this.stage) {
+      // Shift sets: a target may be on a roof, a rack, a stack, a trailer, or
+      // the ground. The floor under the hook tells the simulator where it lands.
+      const spot = this.setSpot();
+      const floor = this.floorAt(this.hx, this.hz);
+      let landY: number | null = null;
+      if (floor > 0 && bottom <= floor + 0.02 && bottom > floor - 0.9) landY = floor;
+      else if (bottom <= 0.02) landY = 0;
+      if (this.airborne && landY != null) {
+        if (carried) carried.y = landY + this.restY(carried.kind);
+        this.hy = landY + this.hang + this.restY(this.load);
+        this.vy = 0;
+        this.airborne = false;
         if (!gentle && this.hookSpeed > limit) {
           this.fail();
           return;
         }
         this.landingSpeed = this.hookSpeed;
         this.landed = true;
-        this.airborne = false;
-        this.vy = 0;
-        if (carried) carried.y = deck.y + this.restY(carried.kind);
-        this.hy = deck.y + this.hang + this.restY(this.load);
-        this.message = "On the mark. Press RELEASE.";
+        const off = Math.hypot(this.hx - spot.x, this.hz - spot.z);
+        if (off < this.setTolerance) {
+          this.message = "On the mark. Press RELEASE.";
+          return;
+        }
+        this.message =
+          floor > 0
+            ? `Load is down but outside the ${spot.short}. Hoist it, move over the ${spot.short}, and lower again.`
+            : "Load is on the ground but outside the target. Hoist it, reposition, and lower again.";
         return;
       }
-    }
+    } else {
+      if (this.roofActive && this.airborne) {
+        const deck = this.roofDeck();
+        const flat = Math.hypot(this.hx - deck.x, this.hz - deck.z);
+        if (flat < this.setTolerance && bottom < deck.y + 0.45 && bottom > deck.y - 1.1) {
+          if (!gentle && this.hookSpeed > limit) {
+            this.fail();
+            return;
+          }
+          this.landingSpeed = this.hookSpeed;
+          this.landed = true;
+          this.airborne = false;
+          this.vy = 0;
+          if (carried) carried.y = deck.y + this.restY(carried.kind);
+          this.hy = deck.y + this.hang + this.restY(this.load);
+          this.message = "On the mark. Press RELEASE.";
+          return;
+        }
+      }
 
-    if (this.airborne && bottom <= 0.02) {
-      // Snap to the exact resting height before enabling RELEASE LOAD.
-      if (carried) carried.y = this.restY(carried.kind);
-      this.hy = this.hang + this.restY(this.load);
-      this.vy = 0;
-      this.airborne = false;
-      const pad = PADS[this.to]!;
-      const off = Math.hypot(this.hx - pad.x, this.hz - pad.z);
-      if (!gentle && this.hookSpeed > limit) {
-        this.fail();
+      if (this.airborne && bottom <= 0.02) {
+        // Snap to the exact resting height before enabling RELEASE LOAD.
+        if (carried) carried.y = this.restY(carried.kind);
+        this.hy = this.hang + this.restY(this.load);
+        this.vy = 0;
+        this.airborne = false;
+        const pad = PADS[this.to]!;
+        const off = Math.hypot(this.hx - pad.x, this.hz - pad.z);
+        if (!gentle && this.hookSpeed > limit) {
+          this.fail();
+          return;
+        }
+        this.landingSpeed = this.hookSpeed;
+        this.landed = true;
+        if (off < this.setTolerance) {
+          this.message = "On the mark. Press RELEASE.";
+          return;
+        }
+        this.message = "Load is on the ground but outside the amber ring. Hoist it, reposition over the ring, and lower again.";
         return;
       }
-      this.landingSpeed = this.hookSpeed;
-      this.landed = true;
-      if (off < this.setTolerance) {
-        this.message = "On the mark. Press RELEASE.";
-        return;
-      }
-      this.message = "Load is on the ground but outside the amber ring. Hoist it, reposition over the ring, and lower again.";
-      return;
     }
 
     if (this.airborne) this.applyTilt(dt);
@@ -1770,13 +1940,15 @@ export class CraneSim {
       const noun = loadSpec(this.load).noun;
       const spot = this.setSpot();
       const haul = Math.hypot(this.hx - spot.x, this.hz - spot.z) > 16;
-      this.message = this.roofActive
-        ? this.roofDeck().y > 10
-          ? `Set the ${noun} on the roof ring.`
-          : `Set the ${noun} on the floor ring.`
-        : haul
-          ? "Pads are holding the pipe. Stow them and drive to the ring."
-          : "Set it inside the amber ring.";
+      this.message = this.stage
+        ? `Set the ${noun} ${spot.goal}.`
+        : this.roofActive
+          ? this.roofDeck().y > 10
+            ? `Set the ${noun} on the roof ring.`
+            : `Set the ${noun} on the floor ring.`
+          : haul
+            ? "Pads are holding the pipe. Stow them and drive to the ring."
+            : "Set it inside the amber ring.";
     }
   }
 
@@ -1866,6 +2038,7 @@ export class CraneSim {
 
   private succeed(off: number) {
     const wasRoof = this.roofActive;
+    const task = this.stageTask();
     const metrics = {
       off,
       tolerance: this.setTolerance,
@@ -1877,6 +2050,74 @@ export class CraneSim {
       chart: this.peakChart,
     };
     const grade = gradeSet(metrics);
+    if (this.stage && task) {
+      // Shift job: set this piece on its target, then load the next one.
+      const info = TARGET_INFO[task.target];
+      const total = this.stage.tasks.length;
+      this.placed.push({
+        kind: this.load,
+        x: task.to.x,
+        y: task.to.y + this.restY(this.load),
+        z: task.to.z,
+        yaw: task.yaw ?? 0,
+      });
+      this.runWorst = Math.max(this.runWorst, off / Math.max(0.1, metrics.tolerance));
+      this.runImpact = Math.max(this.runImpact, metrics.impact);
+      this.runSway = Math.max(this.runSway, metrics.sway);
+      this.runChart = Math.max(this.runChart, metrics.chart);
+      this.attached = false;
+      this.airborne = false;
+      this.landed = false;
+      this.leanSign = 0;
+      this.carry = null;
+      this.peakSway = 0;
+      this.peakChart = 0;
+      this.score += 1;
+      if (this.taskIndex + 1 < total) {
+        this.taskIndex += 1;
+        this.deliverFlash = 0.9;
+        this.phase = "seek";
+        this.stockYard(false);
+        const left = total - this.taskIndex;
+        this.message = `Set on the ${info.short}. ${left} to go.`;
+        this.cy = this.loadRest();
+        this.cx = task.to.x;
+        this.cz = task.to.z;
+        return;
+      }
+      if (this.score > this.best) {
+        this.best = this.score;
+        writeBest(this.best);
+      }
+      const tolerance = this.stage.tasks.reduce((min, item) => Math.min(min, item.tol), Infinity);
+      const worstOff = this.runWorst * tolerance;
+      const reportGrade = gradeSet({
+        off: worstOff,
+        tolerance,
+        impact: this.runImpact,
+        impactLimit: metrics.impactLimit,
+        sway: this.runSway,
+        chart: this.runChart,
+      });
+      this.lastSet = {
+        grade: reportGrade,
+        off: worstOff,
+        tolerance,
+        impact: this.runImpact,
+        sway: this.runSway,
+        chart: this.runChart,
+        pay: 0,
+        rep: 0,
+      };
+      this.debriefLeft = 6;
+      this.phase = "done";
+      this.deliverFlash = 1.4;
+      this.message = `${total === 1 ? "Practice set" : `All ${total} pieces set`}. Graded ${reportGrade}. Nothing is saved.`;
+      this.cy = this.loadRest();
+      this.cx = task.to.x;
+      this.cz = task.to.z;
+      return;
+    }
     if (this.practicing) {
       this.score += 1;
       if (this.score > this.best) {

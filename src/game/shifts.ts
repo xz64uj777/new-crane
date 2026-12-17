@@ -1,5 +1,13 @@
 import { levelOf } from "./career.ts";
-import type { CraneId, JobId, LoadKind, Mode, Pace, StageSpec } from "./sim.ts";
+import {
+  LOWBOY_BED,
+  type CraneId,
+  type JobId,
+  type LoadKind,
+  type Mode,
+  type Pace,
+  type StageSpec,
+} from "./sim.ts";
 import type { CamView } from "./world.ts";
 import { CRANES } from "./cranes.ts";
 import { loadSpec, type LoadSpec } from "./loads.ts";
@@ -18,15 +26,19 @@ export type ShiftDef = {
   camera: CamView;
   rank: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
-  /** Shift layout: start point, pickup pad, ring pad, and ring radius. */
+  /** Shift layout: start point and the pieces to move. */
   stage: StageSpec;
   brief: string;
 };
 
+const SOLAR_PICK = { x: 0, z: -10 };
+const SOLAR_RACK = { y: 0.85 };
+
 /**
- * Shift 1 is the short warm-up: step off the start spot and set one crate.
- * Shifts 2 to 9 each have their own start, pickup, and ring, laid out so the
- * crane drives to the load, hooks it, and then hauls it to the amber ring.
+ * Shift 1 is the short warm-up with the amber ring. Shifts 2 to 9 are real
+ * jobs: set solar panels on racks, lay pipes on supports, lift an AC unit to
+ * the roof, stack a container, load a trailer, set a wind blade in its cradle,
+ * and load the heavy block on the lowboy.
  */
 export const SHIFTS: ShiftDef[] = [
   {
@@ -36,39 +48,63 @@ export const SHIFTS: ShiftDef[] = [
     client: "Harbor Freight Co.",
     siteLabel: "North Yard",
     job: "yard",
-    crane: "yard",
+    crane: "rental",
     mode: "easy",
     pace: "steady",
     night: false,
     camera: "wide",
     rank: "Warm-up",
     difficulty: 1,
-    stage: { x: 0, z: 0, heading: 0, from: 8, to: 5, ring: 2.4 },
+    stage: {
+      x: 0,
+      z: 0,
+      heading: 0,
+      tasks: [
+        {
+          kind: "crate",
+          from: { x: -4, z: -6 },
+          to: { x: 7, z: -3, y: 0 },
+          tol: 2.4,
+          target: "ring",
+        },
+      ],
+    },
     brief:
-      "Deploy the pads, hook the crate, and set it inside the amber ring. Take your time. A steady hook beats a fast one.",
+      "Warm-up. Deploy the pads, hook the crate, and set it inside the amber ring. Take your time. A steady hook beats a fast one.",
   },
   {
-    id: "truss-pick",
+    id: "solar-farm",
     no: 2,
-    title: "Truss Pick",
-    client: "Canyon Steel",
-    siteLabel: "Steel Yard",
-    job: "truss",
-    crane: "rental",
+    title: "Solar Farm",
+    client: "Sunfield Power",
+    siteLabel: "South Field",
+    job: "solar",
+    crane: "yard",
     mode: "easy",
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Light work",
+    rank: "Solar setup",
     difficulty: 2,
-    stage: { x: 30, z: -12, heading: Math.atan2(-17, 4), from: 1, to: 0, ring: 1.2 },
+    stage: {
+      x: 0,
+      z: 26,
+      heading: Math.PI,
+      tasks: [0, 1, 2].map((i) => ({
+        kind: "solar" as const,
+        from: SOLAR_PICK,
+        to: { x: 24, z: -6 - i * 6, y: SOLAR_RACK.y },
+        tol: 0.7,
+        target: "solar" as const,
+      })),
+    },
     brief:
-      "Drive to the steel truss on the east staging pad. Hook it, hoist it clear, stow the pads, and carry it to the amber ring across the yard. The boom is short and the load swings fast, so make small moves and let the hook settle.",
+      "Build the solar farm. Three panels wait on the south delivery pallet. Drive to the pallet, hook one panel, and carry it to an empty rack in the south yard. Set all three panels on their racks.",
   },
   {
-    id: "long-haul",
+    id: "pipe-rack",
     no: 3,
-    title: "Long Haul",
+    title: "Pipe Rack",
     client: "City Pipeworks",
     siteLabel: "Steel Yard",
     job: "pipe",
@@ -77,34 +113,67 @@ export const SHIFTS: ShiftDef[] = [
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Steady",
+    rank: "Pipe rack",
     difficulty: 2,
-    stage: { x: -36, z: -6, heading: Math.PI / 2, from: 8, to: 3, ring: 1.6 },
+    stage: {
+      x: -38,
+      z: 28,
+      heading: Math.atan2(28, -48),
+      tasks: [
+        {
+          kind: "pipe",
+          from: { x: -10, z: -20 },
+          to: { x: -30, z: -4, y: 0.7 },
+          tol: 0.8,
+          target: "pipeRack",
+        },
+        {
+          kind: "pipe",
+          from: { x: -10, z: -20 },
+          to: { x: -30, z: 4, y: 0.7 },
+          tol: 0.8,
+          target: "pipeRack",
+        },
+      ],
+    },
     brief:
-      "Drive in from the west gate to the pipe. Hook it, hoist it clear, stow the pads, drive north to the ring, and set up again before you lower it.",
+      "Lay the new pipe run. Two pipe sections wait on the west pad. Hook one pipe, carry it to a concrete saddle rack, and lower it into the saddle. Set both pipes on their racks.",
   },
   {
-    id: "top-floor",
+    id: "rooftop-ac",
     no: 4,
-    title: "Top Floor",
+    title: "Rooftop AC",
     client: "Meridian Build",
     siteLabel: "High-Rise",
-    job: "roof",
+    job: "hvac",
     crane: "lattice",
     mode: "easy",
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Tricky",
+    rank: "To the roof",
     difficulty: 3,
-    stage: { x: -30, z: 34, heading: Math.atan2(28, 4), from: 14, to: 0, ring: 0.8 },
+    stage: {
+      x: -30,
+      z: 38,
+      heading: Math.atan2(30, -18),
+      tasks: [
+        {
+          kind: "hvac",
+          from: { x: 0, z: 20 },
+          to: { x: 36, z: -32, y: 13.11 },
+          tol: 0.9,
+          target: "roofCurb",
+        },
+      ],
+    },
     brief:
-      "The steel beam waits on the north laydown. Drive to it, hook it, and carry it across the yard to the high-rise. Set it in the small ring on the roof and keep the swing down.",
+      "The new AC unit waits on the loading pad. Drive to it, hook it, and lift it up to the roof of the high-rise. Set it on the roof curb. Do not clip the roof edge on the way down.",
   },
   {
-    id: "tower-set",
+    id: "tower-beam",
     no: 5,
-    title: "Tower Set",
+    title: "Tower Beam",
     client: "Meridian Build",
     siteLabel: "High-Rise",
     job: "roof",
@@ -113,34 +182,60 @@ export const SHIFTS: ShiftDef[] = [
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Tall order",
+    rank: "Tower lift",
     difficulty: 4,
-    stage: { x: -34, z: -4, heading: Math.atan2(58, -24), from: 13, to: 0, ring: 0.8 },
+    stage: {
+      x: -34,
+      z: -4,
+      heading: Math.atan2(32, -20),
+      tasks: [
+        {
+          kind: "beam",
+          from: { x: -2, z: -24 },
+          to: { x: 36, z: -32, y: 13.45 },
+          tol: 0.8,
+          target: "roofFrame",
+        },
+      ],
+    },
     brief:
-      "The steel beam waits beside the high-rise. Drive over, raise the mast, hook it, and set it in the roof ring. The mast is tall, so park close.",
+      "One steel beam for the roof line. Drive the tower crane to the beam, raise the mast, and hook it. Carry it to the high-rise and set it on the roof beam seats. The mast is tall, so park close.",
   },
   {
-    id: "panel-set",
+    id: "container-stack",
     no: 6,
-    title: "Panel Set",
-    client: "Cedar Block Co.",
-    siteLabel: "West Warehouse",
-    job: "panel",
+    title: "Container Stack",
+    client: "Pier 9 Freight",
+    siteLabel: "Docks",
+    job: "container",
     crane: "heavy",
     mode: "easy",
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Wide load",
+    rank: "Stack it up",
     difficulty: 3,
-    stage: { x: 20, z: -20, heading: Math.atan2(-8, 34), from: 2, to: 16, ring: 1.3 },
+    stage: {
+      x: 36,
+      z: 6,
+      heading: Math.atan2(-24, 26),
+      tasks: [
+        {
+          kind: "container",
+          from: { x: 12, z: 32 },
+          to: { x: -26, z: 12, y: 2.6 },
+          tol: 0.7,
+          target: "containerStack",
+        },
+      ],
+    },
     brief:
-      "Drive up to the bay and hook the wide precast panel. Haul it to the west gate ring and set it down flat. Let it settle before the landing.",
+      "Stack the last box at the docks. The container waits on the south pad. Drive to it, hook it, and lift it onto the container that is already in place. Line it up square before you lower it.",
   },
   {
-    id: "night-dock",
+    id: "night-trailer",
     no: 7,
-    title: "Night Dock",
+    title: "Night Trailer",
     client: "Pier 9 Freight",
     siteLabel: "Docks",
     job: "container",
@@ -149,16 +244,29 @@ export const SHIFTS: ShiftDef[] = [
     pace: "steady",
     night: true,
     camera: "wide",
-    rank: "Night shift",
+    rank: "Night load",
     difficulty: 3,
-    stage: { x: 8, z: -24, heading: Math.atan2(6, 62), from: 15, to: 17, ring: 1.4 },
+    stage: {
+      x: 0,
+      z: 40,
+      heading: Math.atan2(10, -24),
+      tasks: [
+        {
+          kind: "container",
+          from: { x: 10, z: 16 },
+          to: { x: 24, z: -22, y: 1.0 },
+          tol: 0.7,
+          target: "trailer",
+        },
+      ],
+    },
     brief:
-      "Last box of the night. The container sits on the north-east laydown. Drive up, hook it, and haul it down to the south dock ring. Set it down soft.",
+      "Last box of the night. The container waits beside the road. Hook it and load it on the flatbed trailer in the dock yard. Set it down soft on the deck.",
   },
   {
-    id: "ridge-line",
+    id: "ridge-blade",
     no: 8,
-    title: "Ridge Line",
+    title: "Ridge Blade",
     client: "Aeolus Wind",
     siteLabel: "Wind Ridge",
     job: "wind",
@@ -167,11 +275,24 @@ export const SHIFTS: ShiftDef[] = [
     pace: "steady",
     night: false,
     camera: "wide",
-    rank: "Long load",
+    rank: "Blade set",
     difficulty: 4,
-    stage: { x: 58, z: 92, heading: Math.atan2(29, -13), from: 10, to: 19, ring: 1.4 },
+    stage: {
+      x: 58,
+      z: 92,
+      heading: Math.atan2(14, -22),
+      tasks: [
+        {
+          kind: "blade",
+          from: { x: 72, z: 70 },
+          to: { x: 94, z: 88, y: 2.6 },
+          tol: 0.9,
+          target: "bladeCradle",
+        },
+      ],
+    },
     brief:
-      "The turbine blade waits at the delivery cradle on the ridge. Drive out, hook it, and haul it along the ridge to the narrow ring. The blade is long and flexible, so let it settle before you lower it.",
+      "The turbine blade waits at the delivery cradle on the ridge. Drive out, hook it, and carry it to the blade stand beside the turbine. Lower it into the cradle. The blade is long and flexible, so let it settle first.",
   },
   {
     id: "track-pick",
@@ -187,9 +308,22 @@ export const SHIFTS: ShiftDef[] = [
     camera: "wide",
     rank: "Heavy iron",
     difficulty: 5,
-    stage: { x: 0, z: 36, heading: 0, from: 12, to: 18, ring: 1.3 },
+    stage: {
+      x: 0,
+      z: 36,
+      heading: 0,
+      tasks: [
+        {
+          kind: "heavy",
+          from: { x: -14, z: -22 },
+          to: { x: LOWBOY_BED.x, z: LOWBOY_BED.z, y: LOWBOY_BED.y },
+          tol: 0.8,
+          target: "lowboyBed",
+        },
+      ],
+    },
     brief:
-      "Drive the lowboy to the drop pad and unload the crawler. Track to the heavy block on the south pad, rig the boom, then fold, track to the north-east ring, and rig again to set the block with care.",
+      "Deliver the crawler on the lowboy. Unload it at the drop pad. Then track to the heavy block on the south pad, rig the boom, and load the block onto the parked lowboy. Fold, track, and rig again to set it down.",
   },
 ];
 

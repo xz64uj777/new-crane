@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LOWBOY_DROP, PADS, type CraneSim } from "@/game/sim";
+import { LOWBOY_DROP, type CraneSim, type StageSpec } from "@/game/sim";
 import { levelOf } from "@/game/career";
 import { LOAD_KINDS, loadSpec, type LoadKind } from "@/game/loads";
 import { dressSite } from "@/game/scenery";
@@ -379,6 +379,16 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
         loop.rotation.y = Math.PI / 2;
         group.add(loop);
       }
+    } else if (kind === "solar") {
+      // Solar panel: dark PV face in an aluminium frame with a cell grid.
+      addBox(group, body, 2.6, 0.1, 1.6);
+      addBox(group, loadMat(0x10233c), 2.44, 0.05, 1.44, 0, 0.045, 0);
+      addBox(group, steel, 2.64, 0.06, 0.1, 0, 0.03, 0.78);
+      addBox(group, steel, 2.64, 0.06, 0.1, 0, 0.03, -0.78);
+      addBox(group, steel, 0.1, 0.06, 1.6, 1.28, 0.03, 0);
+      addBox(group, steel, 0.1, 0.06, 1.6, -1.28, 0.03, 0);
+      for (const x of [-0.55, 0.55]) addBox(group, steelDark, 0.03, 0.03, 1.46, x, 0.075, 0);
+      for (const z of [-0.42, 0.42]) addBox(group, steelDark, 2.46, 0.03, 0.03, 0, 0.075, z);
     } else if (kind === "hvac") {
       addBox(group, body, 2.0, 1.2, 1.6);
       addBox(group, steelDark, 2.04, 0.08, 1.64, 0, 0.64, 0);
@@ -495,6 +505,135 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   const pickHalo = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.58, 24), ringAmber);
   pickHalo.rotation.x = -Math.PI / 2;
   scene.add(pickMarker, pickHalo);
+
+  // Pieces already set on this shift's targets. Cloned once per load kind and
+  // reused so a finished solar panel or stacked container stays on its target.
+  const placedProtos = new Map<LoadKind, THREE.Group>();
+  for (const [kind, group] of loadViews) placedProtos.set(kind, group.clone(true));
+  const placedPool = new Map<LoadKind, THREE.Group[]>();
+  function syncPlaced(sim: CraneSim) {
+    for (const pool of placedPool.values()) {
+      for (const group of pool) group.visible = false;
+    }
+    const used = new Map<LoadKind, number>();
+    for (const piece of sim.placed) {
+      const proto = placedProtos.get(piece.kind);
+      if (!proto) continue;
+      let pool = placedPool.get(piece.kind);
+      if (!pool) {
+        pool = [];
+        placedPool.set(piece.kind, pool);
+      }
+      const index = used.get(piece.kind) ?? 0;
+      used.set(piece.kind, index + 1);
+      let group = pool[index];
+      if (!group) {
+        group = proto.clone(true);
+        group.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) mesh.castShadow = true;
+        });
+        scene.add(group);
+        pool.push(group);
+      }
+      group.visible = true;
+      group.position.set(piece.x, piece.y, piece.z);
+      group.rotation.y = piece.yaw;
+    }
+  }
+
+  // Job targets for a shift: rack frames, saddles, the trailer, the cradle, and
+  // the roof curb. The active target carries an amber outline; done targets stay
+  // as plain structures with the placed piece resting on them.
+  const jobProps = new THREE.Group();
+  scene.add(jobProps);
+  let propsStage: StageSpec | null = null;
+  let propsTask = -1;
+  function buildJobProps(sim: CraneSim) {
+    if (sim.stage === propsStage && sim.taskIndex === propsTask) return;
+    propsStage = sim.stage;
+    propsTask = sim.taskIndex;
+    jobProps.clear();
+    const stage = sim.stage;
+    if (!stage) return;
+    const bar = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(box, mat);
+      mesh.scale.set(w, h, d);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = mat !== ringAmber;
+      mesh.receiveShadow = true;
+      jobProps.add(mesh);
+      return mesh;
+    };
+    stage.tasks.forEach((task, i) => {
+      const x = task.to.x;
+      const z = task.to.z;
+      const y = task.to.y;
+      const live = i === sim.taskIndex && sim.phase !== "done";
+      const glow = ringAmber;
+      if (task.target === "solar") {
+        for (const sx of [-1.45, 1.45]) {
+          for (const sz of [-0.68, 0.68]) bar(steelDark, 0.12, y, 0.12, x + sx, y / 2, z + sz);
+        }
+        for (const sz of [-0.62, 0.62]) bar(steel, 3.3, 0.1, 0.16, x, y - 0.05, z + sz);
+        for (const sx of [-1.2, 1.2]) bar(steelDark, 0.14, 0.08, 1.7, x + sx, y - 0.06, z);
+        if (live) {
+          for (const sz of [-0.92, 0.92]) bar(glow, 2.9, 0.04, 0.07, x, y + 0.1, z + sz);
+          for (const sx of [-1.42, 1.42]) bar(glow, 0.07, 0.04, 1.9, x + sx, y + 0.1, z);
+        }
+      } else if (task.target === "pipeRack") {
+        for (const sz of [-2.1, 2.1]) {
+          bar(concrete, 1.1, 0.36, 0.55, x, 0.18, z + sz);
+          for (const sx of [-0.42, 0.42]) bar(steelDark, 0.12, 0.28, 0.6, x + sx, 0.48, z + sz);
+        }
+        if (live) {
+          for (const sx of [-0.5, 0.5]) bar(glow, 0.06, 0.04, 6.4, x + sx, y + 0.36, z);
+        }
+      } else if (task.target === "roofCurb") {
+        for (const sz of [-1.02, 1.02]) bar(concrete, 2.8, 0.3, 0.28, x, y + 0.15, z + sz);
+        for (const sx of [-1.3, 1.3]) bar(concrete, 0.28, 0.3, 1.8, x + sx, y + 0.15, z);
+        if (live) {
+          for (const sz of [-1.02, 1.02]) bar(glow, 2.9, 0.04, 0.08, x, y + 0.33, z + sz);
+          for (const sx of [-1.3, 1.3]) bar(glow, 0.08, 0.04, 1.9, x + sx, y + 0.33, z);
+        }
+      } else if (task.target === "roofFrame") {
+        for (const sz of [-1.75, 1.75]) bar(concrete, 0.95, 0.34, 0.6, x, y - 0.17, z + sz);
+        if (live) {
+          for (const sx of [-0.38, 0.38]) bar(glow, 0.06, 0.04, 4.4, x + sx, y + 0.05, z);
+          for (const sz of [-2.2, 2.2]) bar(glow, 0.82, 0.04, 0.06, x, y + 0.05, z + sz);
+        }
+      } else if (task.target === "containerStack") {
+        if (live) {
+          for (const sz of [-3.02, 3.02]) bar(glow, 2.5, 0.04, 0.08, x, y + 0.04, z + sz);
+          for (const sx of [-1.23, 1.23]) bar(glow, 0.08, 0.04, 6.1, x + sx, y + 0.04, z);
+        }
+      } else if (task.target === "trailer") {
+        bar(steelDark, 3.3, 0.3, 9, x, y - 0.15, z);
+        bar(steel, 3.34, 0.08, 9.04, x, y - 0.04, z);
+        for (const sz of [-2.4, 2.4]) bar(steelDark, 3.58, 0.66, 1.1, x, 0.42, z + sz);
+        bar(steelDark, 0.22, 0.22, 2.0, x, y - 0.32, z - 5.3);
+        for (const sx of [-1.2, 1.2]) bar(steelDark, 0.18, 0.7, 0.18, x + sx, 0.5, z + 4.3);
+        if (live) {
+          for (const sz of [-3.05, 3.05]) bar(glow, 2.7, 0.04, 0.08, x, y + 0.03, z + sz);
+          for (const sx of [-1.32, 1.32]) bar(glow, 0.08, 0.04, 6.2, x + sx, y + 0.03, z);
+        }
+      } else if (task.target === "bladeCradle") {
+        for (const sz of [-2.6, 2.6]) {
+          bar(concrete, 1.3, 2.36, 0.9, x, 1.18, z + sz);
+          bar(steelDark, 1.6, 0.24, 1.05, x, y - 0.12, z + sz);
+        }
+        if (live) {
+          for (const sx of [-0.95, 0.95]) bar(glow, 0.07, 0.04, 6.3, x + sx, y + 0.05, z);
+          for (const sz of [-3.15, 3.15]) bar(glow, 1.95, 0.04, 0.07, x, y + 0.05, z + sz);
+        }
+      } else if (task.target === "lowboyBed") {
+        if (live) {
+          for (const sz of [-1.3, 1.3]) bar(glow, 2.5, 0.04, 0.08, x, y + 0.04, z + sz);
+          for (const sx of [-1.23, 1.23]) bar(glow, 0.08, 0.04, 2.6, x + sx, y + 0.04, z);
+        }
+      }
+    });
+  }
 
   const containers: THREE.Mesh[] = [];
   for (const [x, y, z, h] of [
@@ -815,22 +954,30 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
       moon.target.updateMatrixWorld();
     }
 
-    const src = PADS[sim.from]!;
+    buildJobProps(sim);
+    syncPlaced(sim);
+    const pick = sim.pickSpot();
+    const spot = sim.setSpot();
+    const style = spot.target;
     const deck = sim.roofActive ? sim.roofDeck() : null;
-    const dst = PADS[sim.to]!;
-    sourceRing.position.set(src.x, ringLift(sim.from), src.z);
-    targetRing.position.set(deck ? deck.x : dst.x, deck ? deck.y + 0.08 : ringLift(sim.to), deck ? deck.z : dst.z);
-    // The amber ring is the landing tolerance: draw it at the job's radius so
-    // precision work visibly asks for a smaller target than a yard move.
+    const pickY = sim.stage ? 0.05 : ringLift(sim.from);
+    sourceRing.position.set(pick.x, pickY, pick.z);
+    // The amber ring marks the warm-up and career set spots. Real job targets
+    // draw their own structure and an amber outline around the active target.
+    const showRing = style === "ring";
+    targetRing.visible = showRing;
     const pulse = 1 + Math.sin(performance.now() * 0.003) * 0.045;
-    targetRing.scale.setScalar((sim.setTolerance / 2.15) * pulse);
-    const edge = 2.3;
-    const sign = (deck ? deck.x : dst.x) >= 0 ? 1 : -1;
-    const px = (deck ? deck.x : dst.x) + (deck ? -4.2 : sign * edge);
-    const pz = deck ? deck.z : dst.z;
-    const py = deck ? deck.y : 0;
-    pole.position.set(px, py + 1.6, pz);
-    beacon.position.set(px, py + 3.5 + Math.sin(performance.now() * 0.002) * 0.22, pz);
+    if (showRing) {
+      const ringY = sim.stage ? 0.06 : deck ? deck.y + 0.08 : ringLift(sim.to);
+      targetRing.position.set(spot.x, ringY, spot.z);
+      // The amber ring is the landing tolerance: draw it at the job's radius so
+      // precision work visibly asks for a smaller target than a yard move.
+      targetRing.scale.setScalar((sim.setTolerance / 2.15) * pulse);
+    }
+    const edge = style === "ring" ? (spot.x >= 0 ? 1 : -1) * 2.3 : 2.7;
+    const baseY = spot.y > 6 ? spot.y : 0;
+    pole.position.set(spot.x + edge, baseY + 1.6, spot.z);
+    beacon.position.set(spot.x + edge, baseY + 3.5 + Math.sin(performance.now() * 0.002) * 0.22, spot.z);
     beacon.rotation.y += frameDt * 0.8;
 
     const pickPiece = sim.pieces[0];
@@ -911,7 +1058,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
       }
     } else if (view === "high") {
       desired.set(sim.hx + Math.sin(yaw) * 8, Math.max(16, 28 + pitch), sim.hz + Math.cos(yaw) * 8);
-      lookTarget.set((sim.hx + dst.x) * 0.5, 1.5, (sim.hz + dst.z) * 0.5);
+      lookTarget.set((sim.hx + spot.x) * 0.5, 1.5, (sim.hz + spot.z) * 0.5);
     } else if (view === "truck") {
       const face = sim.bodyHeading();
       const hx = Math.sin(face);

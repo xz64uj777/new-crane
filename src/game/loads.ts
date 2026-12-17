@@ -3,7 +3,7 @@
  * physics (resting height, sling corners) and the yard model, so a pipe sits on
  * the ground and hangs from its own ends instead of borrowing the crate box.
  */
-export type LoadKind = "crate" | "beam" | "heavy" | "pipe" | "truss" | "panel" | "hvac" | "container" | "deck" | "hotTub" | "blade";
+export type LoadKind = "crate" | "beam" | "heavy" | "pipe" | "truss" | "panel" | "solar" | "hvac" | "container" | "deck" | "hotTub" | "blade";
 
 export type LoadSpec = {
   /** Half extents in metres, centred on the load's middle. */
@@ -27,6 +27,7 @@ export const LOAD_SPECS: Record<LoadKind, LoadSpec> = {
   pipe: { halfX: 0.34, halfY: 0.34, halfZ: 3.2, label: "PIPE", noun: "pipe section", color: 0xb0b9c1, weight: 2.2 },
   truss: { halfX: 0.55, halfY: 0.5, halfZ: 2.6, label: "TRUSS", noun: "steel truss", color: 0xb45a35, weight: 0.8 },
   panel: { halfX: 1.7, halfY: 0.14, halfZ: 0.9, label: "PANEL", noun: "precast panel", color: 0xc5ced6, weight: 3.2 },
+  solar: { halfX: 1.3, halfY: 0.07, halfZ: 0.8, label: "SOLAR PANEL", noun: "solar panel", color: 0x1e3a5f, weight: 0.6 },
   hvac: { halfX: 1.0, halfY: 0.65, halfZ: 0.8, label: "HVAC", noun: "rooftop unit", color: 0x9aa6b1, weight: 3.6 },
   container: { halfX: 1.2, halfY: 1.3, halfZ: 3.0, label: "CONTAINER", noun: "container", color: 0x2f6d7a, weight: 3.6 },
   deck: { halfX: 1.35, halfY: 0.22, halfZ: 1.8, label: "DECK KIT", noun: "decking bundle", color: 0xa8784b, weight: 1.7 },
@@ -44,6 +45,7 @@ export const YARD_DECOYS: Record<LoadKind, [LoadKind, LoadKind]> = {
   pipe: ["beam", "truss"],
   truss: ["pipe", "panel"],
   panel: ["hvac", "beam"],
+  solar: ["panel", "crate"],
   hvac: ["panel", "crate"],
   container: ["heavy", "crate"],
   deck: ["beam", "hotTub"],

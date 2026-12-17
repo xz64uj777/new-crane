@@ -69,6 +69,9 @@ export type Snapshot = {
   ringMeters: number;
   ringTolerance: number;
   ringWhere: string;
+  /** Piece being worked now, and how many pieces the shift has in total. */
+  taskNo: number;
+  taskCount: number;
 
   targetLabel: string;
   targetNoun: string;
@@ -138,6 +141,10 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
   const offer = activeOffer(sim.career);
   const spec = loadSpec(offer.kind);
   const spot = sim.setSpot();
+  const goal = spot.goal;
+  const short = spot.short;
+  const taskCount = sim.stage ? Math.max(1, sim.stage.tasks.length) : 1;
+  const taskNo = sim.stage ? Math.min(taskCount, sim.taskIndex + 1) : 1;
   const chart = sim.loadChart();
 
   const lifting = sim.state === "lifting" && !sim.hauling;
@@ -207,6 +214,7 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
 
   // The three-step checklist shown on the paper work order.
   const setupDone = lifting || done;
+  const needsMove = lifting && !attached && !atLoad && !done && !broke;
   let setupLabel = usesOutriggers ? "Set up the crane" : "Rig the boom";
   if (sim.hauling) setupLabel = "Deliver the crawler";
   else if (setupDone) setupLabel = usesOutriggers ? "Crane set up" : "Boom live";
@@ -214,9 +222,9 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
     setupLabel =
       ringInReach && Math.abs(sim.speed) <= 0.2 && sim.deployDir === 0
         ? usesOutriggers
-          ? "Deploy pads at the ring"
-          : "Rig boom at the ring"
-        : "Drive to the ring";
+          ? `Deploy pads at the ${short}`
+          : `Rig boom at the ${short}`
+        : `Drive to the ${short}`;
   } else if (sim.deployDir < 0) {
     setupLabel = "Stow the pads";
   } else if (!atLoad) {
@@ -224,13 +232,16 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
   }
   const hookDone = attached || done;
   const steps: SnapshotStep[] = [
-    { label: setupLabel, state: setupDone ? "done" : "active" },
     {
-      label: hookDone ? "Load on the hook" : `Hook the ${spec.noun}`,
-      state: hookDone ? "done" : lifting ? "active" : "todo",
+      label: needsMove ? "Drive to the load" : setupLabel,
+      state: setupDone && !needsMove ? "done" : "active",
     },
     {
-      label: done ? "Load set" : "Set it in the ring",
+      label: hookDone ? "Load on the hook" : `Hook the ${spec.noun}`,
+      state: hookDone ? "done" : lifting && !needsMove ? "active" : "todo",
+    },
+    {
+      label: done ? (taskCount > 1 ? "All loads set" : "Load set") : spot.step,
       state: done ? "done" : hookDone && lifting ? "active" : "todo",
     },
   ];
@@ -257,10 +268,10 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
 
   if (done) {
     cueEyebrow = "SHIFT COMPLETE";
-    cueTitle = "Load set";
+    cueTitle = taskCount > 1 ? "All loads set" : "Load set";
     cueDetail = "The result card has the numbers.";
     cueTone = "ok";
-    objectiveTitle = "Load set";
+    objectiveTitle = cueTitle;
     objectiveDetail = "Clean work.";
     deployDisabled = true;
     deployHint = "Shift complete.";
@@ -367,7 +378,7 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
       const moving = Math.abs(sim.speed) > 0.2;
       if (attached) {
         hookLabel = "Release load";
-        hookHint = "Set up the rig at the ring before lowering.";
+        hookHint = `Set up the rig at the ${short} before lowering.`;
         if (usesOutriggers) {
           deployLabel = "Deploy pads";
           deployIcon = "down";
@@ -379,21 +390,21 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
         }
         if (moving) {
           cueEyebrow = "HAULING";
-          cueTitle = !ringInReach ? "Drive to the amber ring" : "Ease off near the ring";
-          cueDetail = `${Math.max(0, Math.round(ringMeters))} m from hook to ring · ${driveTurn} · W/S drive · A/D steer`;
-          objectiveTitle = "Haul to the ring";
+          cueTitle = !ringInReach ? `Drive to the ${short}` : `Ease off near the ${short}`;
+          cueDetail = `${Math.max(0, Math.round(ringMeters))} m from hook to ${short} · ${driveTurn} · W/S drive · A/D steer`;
+          objectiveTitle = `Haul to the ${short}`;
           objectiveDetail = "Drive close, stop, then set up the rig.";
           deployDisabled = true;
           deployHint = "Stop the crane first.";
         } else if (!ringInReach) {
           cueEyebrow = "OUT OF REACH";
-          cueTitle = "Keep moving toward the ring";
+          cueTitle = `Keep moving toward the ${short}`;
           cueDetail = `${Math.max(0, Math.round(ringMeters))} m to go · ${driveTurn}. Drive closer, stop, then ${usesOutriggers ? "deploy the pads" : "rig the boom"}.`;
           cueTone = "warn";
-          objectiveTitle = "Haul to the ring";
+          objectiveTitle = `Haul to the ${short}`;
           objectiveDetail = `${Math.max(0, Math.round(ringMeters))} m to go. Drive closer, then stop.`;
           deployDisabled = true;
-          deployHint = usesOutriggers ? "Only deploy once the ring is in reach." : "Track closer, then rig the boom.";
+          deployHint = usesOutriggers ? `Only deploy once the ${short} is in reach.` : "Track closer, then rig the boom.";
         } else {
           cueEyebrow = "IN RANGE";
           cueTitle = usesOutriggers ? "Set the pads" : "Rig the boom";
@@ -401,7 +412,7 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
             ? "Press Deploy pads to bring the boom online, then lower the load."
             : "Press Rig boom to bring the boom live, then lower the load.";
           cueTone = "ok";
-          objectiveTitle = usesOutriggers ? "Set up at the ring" : "Rig at the ring";
+          objectiveTitle = usesOutriggers ? `Set up at the ${short}` : `Rig at the ${short}`;
           objectiveDetail = usesOutriggers ? "Deploy the pads to finish the carry." : "Rig the boom to finish the carry.";
         }
       } else if (!usesOutriggers) {
@@ -495,12 +506,12 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
     if (attached) {
       hookLabel = "Release load";
       hookDisabled = true;
-      hookHint = "Lower it inside the amber ring first.";
+      hookHint = `Lower it ${goal} first.`;
       if (sim.landed) {
         if (ringMeters < tolerance) {
           cueEyebrow = "ON THE MARK";
           cueTitle = "Release the load";
-          cueDetail = "It is inside the amber ring. Press Release load to finish the set.";
+          cueDetail = `It is ${goal}. Press Release load to finish the set.`;
           cueTone = "ok";
           objectiveTitle = "On the mark";
           objectiveDetail = "Press Release load to finish.";
@@ -508,45 +519,55 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
           hookHint = "Press Space or tap Release load.";
           hookTone = "ok";
         } else {
-          cueEyebrow = "OUTSIDE THE RING";
+          cueEyebrow = "OUTSIDE THE MARK";
           cueTitle = "Hoist and reposition";
-          cueDetail = `You are ${fmtMeters(ringMeters - tolerance)} outside. Raise the hook, move over the ring, and lower again.`;
+          cueDetail = `You are ${fmtMeters(ringMeters - tolerance)} outside. Raise the hook, move over the ${short}, and lower again.`;
           cueTone = "warn";
-          objectiveTitle = "Outside the ring";
-          objectiveDetail = "Hoist, move over the ring, and lower again.";
-          hookHint = "Move inside the amber ring first.";
+          objectiveTitle = "Outside the mark";
+          objectiveDetail = `Hoist, move over the ${short}, and lower again.`;
+          hookHint = `Move over the ${short} first.`;
         }
       } else if (!ringInReach) {
         cueEyebrow = "LONG CARRY";
-        cueTitle = "Move it to the ring";
+        cueTitle = `Move it to the ${short}`;
         cueDetail = usesOutriggers
-          ? "Hoist it clear, stow the pads, drive toward the amber ring, then set up again."
-          : "Hoist it clear, fold the boom, track toward the amber ring, then rig again.";
+          ? `Hoist it clear, stow the pads, drive toward the ${short}, then set up again.`
+          : `Hoist it clear, fold the boom, track toward the ${short}, then rig again.`;
         cueTone = "neutral";
-        objectiveTitle = "Carry to the ring";
-        objectiveDetail = usesOutriggers ? "Stow, drive, and set up near the ring." : "Fold, track, and rig near the ring.";
-        hookHint = "Lower it inside the amber ring first.";
+        objectiveTitle = `Carry to the ${short}`;
+        objectiveDetail = usesOutriggers ? `Stow, drive, and set up near the ${short}.` : `Fold, track, and rig near the ${short}.`;
       } else if (carryAlign) {
         if (carryAlign.ready) {
-          cueEyebrow = "OVER THE RING";
+          cueEyebrow = "OVER THE MARK";
           cueTitle = "Lower gently";
           cueDetail =
             Math.abs(carryAlign.hoist) > 0.2
               ? `${carryAlign.hoist < 0 ? "Hoist down" : "Hoist up"} ${fmtMeters(carryAlign.hoist)} and set it down soft.`
-              : "Ease it down onto the mark.";
+              : `Ease it down onto the ${short}.`;
           cueTone = "ok";
-          objectiveTitle = "Over the ring";
+          objectiveTitle = "Over the mark";
           objectiveDetail = "Lower gently and release on the mark.";
         } else {
           const cues = cuesFrom(carryAlign, sim);
           cueEyebrow = "LINE IT UP";
-          cueTitle = "Carry to the amber ring";
-          cueDetail = cues.length > 0 ? cues.join(" · ") : "Ease the hook over the ring.";
+          cueTitle = `Carry to the ${short}`;
+          cueDetail = cues.length > 0 ? cues.join(" · ") : `Ease the hook over the ${short}.`;
           cueTone = "neutral";
-          objectiveTitle = "Carry to the ring";
-          objectiveDetail = "Move over the amber ring and lower gently.";
+          objectiveTitle = `Carry to the ${short}`;
+          objectiveDetail = `Move over the ${short} and lower gently.`;
         }
       }
+    } else if (!atLoad) {
+      // Next piece of a multi-piece shift waits out of reach: stow, then drive.
+      hookLabel = "Hook load";
+      hookDisabled = true;
+      hookHint = `Drive to the ${spec.noun} first.`;
+      cueEyebrow = "NEXT PICK";
+      cueTitle = usesOutriggers ? "Stow pads, drive to the load" : "Fold boom, track to the load";
+      cueDetail = `${Math.round(loadFromSlew)} m to the ${spec.noun} · ${loadTurn}. ${usesOutriggers ? "Press Stow pads, then drive." : "Press Fold boom, then track."}`;
+      cueTone = "neutral";
+      objectiveTitle = "Drive to the next load";
+      objectiveDetail = `${Math.round(loadFromSlew)} m to the ${spec.noun}.`;
     } else {
       hookLabel = "Hook load";
       hookDisabled = true;
@@ -625,6 +646,8 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
     ringMeters,
     ringTolerance: tolerance,
     ringWhere: spot.where,
+    taskNo,
+    taskCount,
     targetLabel: spec.label,
     targetNoun: spec.noun,
     targetWeight: spec.weight,

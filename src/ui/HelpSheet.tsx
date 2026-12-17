@@ -18,7 +18,7 @@ export function HelpSheet({ open, onClose }: { open: boolean; onClose: () => voi
           <div>
             <span className="eyebrow">FIELD GUIDE</span>
             <h2 id="help-title">How to run a shift</h2>
-            <p>Steady hands. Heavy loads. The amber ring is the only place a load pays.</p>
+            <p>Steady hands. Heavy loads. The amber marker shows where each load must land.</p>
           </div>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="Close how to play">
             <X size={21} aria-hidden="true" />
@@ -49,10 +49,12 @@ export function HelpSheet({ open, onClose }: { open: boolean; onClose: () => voi
           <li>
             <span className="help-step-no">3</span>
             <div>
-              <strong>Set it in the amber ring</strong>
+              <strong>Set it on the target</strong>
               <p>
-                If the ring is out of reach, hoist the load clear, press <strong>Stow pads</strong>, drive closer,
-                and set up again. Lower gently and press <strong>Release load</strong> only inside the ring.
+                Lower the load onto the rack, roof, trailer, stack, cradle, or ring. If the target is out of
+                reach, hoist the load clear, press <strong>Stow pads</strong>, drive closer, and set up again. Press{" "}
+                <strong>Release load</strong> only on the mark. Shifts with more than one piece send you back for
+                the next load.
               </p>
             </div>
           </li>

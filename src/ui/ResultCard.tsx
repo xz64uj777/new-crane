@@ -15,8 +15,8 @@ type ResultCardProps = {
 const GRADE_LINE: Record<Grade, string> = {
   S: "Textbook. Not a ripple on the hook.",
   A: "Clean set. Smooth hands.",
-  B: "Solid work. The load is in the ring.",
-  C: "It is in the ring. The next one will be cleaner.",
+  B: "Solid work. The job is done.",
+  C: "Job done. The next one will be cleaner.",
 };
 
 export function ResultCard({ shift, result, hasNext, onNext, onReplay, onBoard }: ResultCardProps) {
@@ -47,7 +47,7 @@ export function ResultCard({ shift, result, hasNext, onNext, onReplay, onBoard }
 
         <div className="result-metrics">
           <div className="metric">
-            <span>RING ACCURACY</span>
+            <span>SET ACCURACY</span>
             <strong>{report.off.toFixed(2)} m</strong>
             <small>limit {report.tolerance.toFixed(1)} m</small>
           </div>

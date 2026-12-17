@@ -1,6 +1,6 @@
 # Swing Shift
 
-Swing Shift is a 3D crane game about steady hands and heavy loads. Drive the carrier into position, deploy the pads, hook the marked load, and set it down inside the amber ring. Nine open shifts cover six crane types and five sites.
+Swing Shift is a 3D crane game about steady hands and heavy loads. Drive the carrier into position, deploy the pads, hook the marked load, and set it on its target. Shift 1 is the amber ring warm-up. The other eight are real jobs: set solar panels on racks, lay pipes on supports, lift an AC unit to the roof, stack a container, load a trailer, set a wind blade in its cradle, and load the lowboy. Nine open shifts cover six crane types and five sites.
 
 Play in your browser: <https://xz64uj777.github.io/new-crane/>
 
@@ -12,17 +12,17 @@ Every push to `main` builds and deploys the site with GitHub Actions (`.github/w
 
 | # | Shift | Crane | Load | Site |
 |---|-------|-------|------|------|
-| 1 | First Pick | Yard crane | Crate | North Yard |
-| 2 | Truss Pick | Rental crane | Steel truss | Steel Yard |
-| 3 | Long Haul | Yard crane | Pipe | Steel Yard |
-| 4 | Top Floor | Lattice crane | Steel beam | High-Rise |
-| 5 | Tower Set | Tower crane | Steel beam | High-Rise |
-| 6 | Panel Set | Heavy crane | Precast panel | West Warehouse |
-| 7 | Night Dock | Heavy crane | Container | Docks |
-| 8 | Ridge Line | Heavy crane | Turbine blade | Wind Ridge |
-| 9 | Track Pick | Crawler crane | Heavy block | North Yard |
+| 1 | First Pick | Rental crane | Crate (ring warm-up) | North Yard |
+| 2 | Solar Farm | Yard crane | 3 solar panels on racks | South Field |
+| 3 | Pipe Rack | Yard crane | 2 pipes on saddle racks | Steel Yard |
+| 4 | Rooftop AC | Lattice crane | Rooftop unit on the roof | High-Rise |
+| 5 | Tower Beam | Tower crane | Steel beam on roof seats | High-Rise |
+| 6 | Container Stack | Heavy crane | Container stacked on a container | Docks |
+| 7 | Night Trailer | Heavy crane | Container loaded on a flatbed | Docks |
+| 8 | Ridge Blade | Heavy crane | Turbine blade in its cradle | Wind Ridge |
+| 9 | Track Pick | Crawler crane | Heavy block loaded on the lowboy | North Yard |
 
-![Ridge Line](docs/ridge-line.png)
+![Ridge Blade](docs/ridge-line.png)
 
 ## Run locally
 
@@ -41,8 +41,6 @@ npm run preview    # serve the production build
 npm run typecheck  # TypeScript check
 npm test           # simulation and shift tests
 ```
-
-The GitHub Pages build sets `BASE_PATH=/new-crane/` so asset links match the project URL. Local commands use `/`.
 
 ## Controls
 

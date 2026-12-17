@@ -22,6 +22,7 @@ export type JobId =
   | "pipe"
   | "truss"
   | "panel"
+  | "solar"
   | "garage"
   | "container"
   | "roof"
@@ -181,6 +182,22 @@ const JOBS: Record<JobId, JobDef> = {
     roof: false,
     repGain: 1,
     ring: 1.3,
+  },
+  solar: {
+    id: "solar",
+    no: 7,
+    phase: "company",
+    title: "SOLAR FARM",
+    kind: "solar",
+    pad: 5,
+    theme: "yard",
+    brief: "Set three solar panels on the rack frames.",
+    pay: 5200,
+    rep: 0,
+    crane: "yard",
+    roof: false,
+    repGain: 2,
+    ring: 0.6,
   },
   garage: {
     id: "garage",

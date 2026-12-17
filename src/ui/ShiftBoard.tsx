@@ -25,7 +25,7 @@ export function ShiftBoard({ open, currentId, best, onPick, onClose }: ShiftBoar
             <span className="eyebrow">SHIFT BOARD</span>
             <h2 id="board-title">Pick a job</h2>
             <p>
-              {TOTAL_SHIFTS} shifts. One game, six cranes. Every shift is open. Drive the crane, hook the right load, and set it in the amber ring.
+              {TOTAL_SHIFTS} shifts. One game, six cranes. Every shift is open. Shift 1 is the ring warm-up. The rest are real jobs: build a solar farm, lay a pipe rack, lift an AC unit to the roof, stack a container, load a trailer, set a wind blade, and load the lowboy.
             </p>
           </div>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="Close shift board">
@@ -67,6 +67,7 @@ export function ShiftBoard({ open, currentId, best, onPick, onClose }: ShiftBoar
                     {spec.label} · {spec.weight.toFixed(1)} t
                   </span>
                   <span>{crane.label} crane</span>
+                  {shift.stage.tasks.length > 1 ? <span>{shift.stage.tasks.length} loads</span> : null}
                   {grade ? (
                     <span className="best-chip">BEST {grade}</span>
                   ) : (

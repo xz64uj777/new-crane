@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Actions } from "./input.ts";
-import { CraneSim, LOWBOY_DROP, type CraneId } from "./sim.ts";
-import { SHIFTS, shiftSpec, type ShiftDef } from "./shifts.ts";
+import { CraneSim, LOWBOY_DROP, PADS, type CraneId } from "./sim.ts";
+import { SHIFTS, shiftLoadKind, shiftSpec, type ShiftDef } from "./shifts.ts";
 import { readSnapshot } from "./snapshot.ts";
 
 const STEP = 1 / 60;
@@ -34,12 +34,7 @@ function prepareShift(shift: ShiftDef): CraneSim {
   sim.pace = shift.pace;
   sim.night = shift.night;
   sim.lightsOn = shift.night;
-  sim.practiceJob(shift.job, shift.crane);
-  if (shift.job === "wind") sim.heading = sim.yaw;
-  if (shift.startBack && !sim.hauling) {
-    sim.truckX += Math.sin(sim.heading) * shift.startBack;
-    sim.truckZ += Math.cos(sim.heading) * shift.startBack;
-  }
+  sim.practiceJob(shift.job, shift.crane, shift.stage);
   sim.mode = shift.mode;
   sim.pace = shift.pace;
   sim.night = shift.night;
@@ -158,7 +153,8 @@ function pickupAlign(sim: CraneSim, x: number, z: number, y: number) {
 /** Lower the hook onto the target piece, latch it, and hoist it clear of the ground. */
 function pickLoad(sim: CraneSim, shift: ShiftDef): void {
   const spec = shiftSpec(shift);
-  const piece = pieceTarget(sim, spec.label.toLowerCase() === "turbine blade" ? "blade" : sim.load);
+  // Track the wanted load by kind: the nearest piece can be a decoy while the hook travels.
+  const piece = pieceTarget(sim, shiftLoadKind(shift));
   const targetY = piece.y + sim.hang;
 
   let ready = false;
@@ -207,19 +203,31 @@ function pickLoad(sim: CraneSim, shift: ShiftDef): void {
   assert.equal(sim.airborne, true, `${shift.id}: load should lift clear of the ground`);
 }
 
-function parkingFor(sim: CraneSim, shift: ShiftDef): { x: number; z: number; tol: number } | null {
-  const spec = shiftSpec(shift);
+/** How far from the load the crane parks to hook it, per crane. */
+const PICK_PARK: Record<CraneId, number> = { rental: 4.5, yard: 7, heavy: 7, lattice: 10, tower: 8, crawler: 9 };
+
+/** A working spot a short boom-length from the load, on the side the crane comes from. */
+function pickupPark(sim: CraneSim, shift: ShiftDef): { x: number; z: number } {
+  const home = PADS[shift.stage.from]!;
+  const dx = sim.truckX - home.x;
+  const dz = sim.truckZ - home.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const d = Math.min(PICK_PARK[sim.crane], len);
+  return { x: home.x + (dx / len) * d, z: home.z + (dz / len) * d };
+}
+
+/** A working spot near the ring, on the side the load comes from. */
+function parkingFor(sim: CraneSim, shift: ShiftDef): { x: number; z: number; tol: number } {
   const piece = pieceTarget(sim, sim.load);
   const spot = sim.setSpot();
   const crane: CraneId = shift.crane;
-  if (!sim.usesOutriggers()) return null;
-  const dists: Record<CraneId, number> = { rental: 8, yard: 10, heavy: 14, lattice: 18, tower: 10.5, crawler: 12 };
+  const dists: Record<CraneId, number> = { rental: 4, yard: 8, heavy: 14, lattice: 18, tower: 10.5, crawler: 11 };
   if (crane === "tower") {
     // The high-rise blocks the pad approach, so park beside the tower on the open side.
     return { x: spot.x - 10.5, z: spot.z, tol: 1.2 };
   }
-  const dx = piece.x - spot.x;
-  const dz = piece.z - spot.z;
+  const dx = piece.homeX - spot.x;
+  const dz = piece.homeZ - spot.z;
   const len = Math.hypot(dx, dz) || 1;
   const d = dists[crane];
   return { x: spot.x + (dx / len) * d, z: spot.z + (dz / len) * d, tol: 1.4 };
@@ -343,83 +351,83 @@ function setLoad(sim: CraneSim, shift: ShiftDef): void {
 function playShift(shift: ShiftDef): void {
   const sim = prepareShift(shift);
   const spec = shiftSpec(shift);
+  const piece = pieceTarget(sim, sim.load);
 
   if (sim.hauling) {
     // Lowboy delivery: drive onto the drop pad, stop, unload.
     assert.equal(driveTo(sim, LOWBOY_DROP.x, LOWBOY_DROP.z, 2.2), true, `${shift.id}: lowboy could not reach the drop pad`);
-    let snap = readSnapshot(sim, shift.id, 0);
-    assert.equal(snap.deploy.group, "LOWBOY");
-    assert.equal(snap.deploy.disabled, false, `${shift.id}: Unload should be enabled on the pad`);
+    const haulSnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(haulSnap.deploy.group, "LOWBOY");
+    assert.equal(haulSnap.deploy.disabled, false, `${shift.id}: Unload should be enabled on the pad`);
     sim.requestDeploy();
     assert.equal(sim.hauling, false, `${shift.id}: unload should put the crawler on site`);
     assert.equal(sim.state, "driving");
+  }
 
-    // Track into a spot from which both the block and the ring are in reach.
-    assert.equal(driveTo(sim, 3.3, 3.0, 0.75), true, `${shift.id}: crawler could not track near the block`);
+  // Every shift but the first starts the crane away from the load: drive up first.
+  const parkAtLoad = pickupPark(sim, shift);
+  if (Math.hypot(parkAtLoad.x - sim.truckX, parkAtLoad.z - sim.truckZ) > 3) {
+    const startSnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(startSnap.steps[0]?.label, "Drive to the load");
+    assert.equal(startSnap.deploy.disabled, true, `${shift.id}: pads wait until the crane is at the load (${startSnap.cueDetail})`);
+    assert.equal(
+      driveTo(sim, parkAtLoad.x, parkAtLoad.z, 0.9),
+      true,
+      `${shift.id}: could not drive to the ${spec.label} (target ${parkAtLoad.x.toFixed(1)}, ${parkAtLoad.z.toFixed(1)})`,
+    );
+  }
+
+  if (!sim.usesOutriggers()) {
+    // Crawler: stop, then rig the boom once the load is in reach.
+    settle(sim, 0.6);
+    const rigSnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(rigSnap.deploy.disabled, false, `${shift.id}: Rig boom should be enabled near the load (${rigSnap.cueDetail})`);
+    assert.equal(rigSnap.deploy.group, "BOOM");
+    assert.equal(rigSnap.steps[0]?.label, "Rig the boom");
+    sim.requestDeploy();
+    assert.equal(sim.state, "lifting", `${shift.id}: crawler should rig the boom when stopped`);
   } else {
+    const readySnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(readySnap.deploy.disabled, false, `${shift.id}: Deploy pads should be enabled at the load (${readySnap.cueDetail})`);
     sim.requestDeploy();
     for (let i = 0; i < 60 * 10 && sim.state !== "lifting"; i += 1) sim.step(STEP, IDLE);
     assert.equal(sim.state, "lifting", `${shift.id}: pads should set and the boom should go live`);
   }
 
-  const firstSnap = readSnapshot(sim, shift.id, 0);
-  if (sim.state !== "lifting") {
-    // Crawler after unloading: stop, then rig the boom once it is in reach.
-    const readyToRig = readSnapshot(sim, shift.id, 0);
-    assert.equal(readyToRig.deploy.disabled, false, `${shift.id}: Rig boom should be enabled near the load (${readyToRig.cueDetail})`);
-    assert.equal(readyToRig.deploy.group, "BOOM");
-  }
-  void firstSnap;
-
-  if (sim.state === "driving") {
-    sim.requestDeploy();
-    assert.equal(sim.state, "lifting", `${shift.id}: crawler should rig the boom when stopped`);
-  }
-
   settle(sim, 1.6);
   pickLoad(sim, shift);
-  let snap = readSnapshot(sim, shift.id, 0);
+  const snap = readSnapshot(sim, shift.id, 0);
   assert.equal(snap.attached, true);
   assert.equal(snap.hook.label, "Release load");
+  assert.equal(snap.steps[1]?.label, "Load on the hook");
 
-  const park = parkingFor(sim, shift);
-
-  if (park) {
-    const spot = sim.setSpot();
-    const piece = pieceTarget(sim, sim.load);
-    const pickupToRing = Math.hypot(piece.homeX - spot.x, piece.homeZ - spot.z);
-    // Jobs whose ring sits beyond the boom need a drive; others can set from the first spot.
-    const needsDrive =
-      pickupToRing > 18 ||
-      (shift.job === "roof" || shift.job === "hvac") ||
-      (shift.crane === "heavy" && pickupToRing > 18);
-    if (needsDrive) {
-      snap = readSnapshot(sim, shift.id, 0);
-      assert.equal(snap.lifting, true);
-      // Stow pads / fold boom while carrying the load.
-      sim.requestDeploy();
-      for (let i = 0; i < 60 * 10; i += 1) {
-        if ((sim.state as string) === "driving" && sim.deployDir === 0 && sim.outrigger <= 0.05) break;
-        sim.step(STEP, IDLE);
-      }
-      assert.equal(sim.state as string, "driving", `${shift.id}: should stow and drive with the load`);
-      assert.equal(driveTo(sim, park.x, park.z, park.tol), true, `${shift.id}: could not drive to the ring (target ${park.x.toFixed(1)}, ${park.z.toFixed(1)}, now ${sim.truckX.toFixed(1)}, ${sim.truckZ.toFixed(1)})`);
-      sim.requestDeploy();
-      for (let i = 0; i < 60 * 10 && (sim.state as string) !== "lifting"; i += 1) sim.step(STEP, IDLE);
-      assert.equal(sim.state as string, "lifting", `${shift.id}: should set up at the ring (${sim.message})`);
+  const spot = sim.setSpot();
+  const pickupToRing = Math.hypot(piece.homeX - spot.x, piece.homeZ - spot.z);
+  // A ring beyond the boom needs a drive with the load; the first shift sets from its first spot.
+  const needsDrive = shift.job === "roof" || shift.job === "hvac" || pickupToRing > sim.workReach();
+  if (needsDrive) {
+    const park = parkingFor(sim, shift);
+    assert.equal(snap.lifting, true);
+    // Stow pads / fold boom while carrying the load.
+    sim.requestDeploy();
+    for (let i = 0; i < 60 * 10; i += 1) {
+      if ((sim.state as string) === "driving" && sim.deployDir === 0 && sim.outrigger <= 0.05) break;
+      sim.step(STEP, IDLE);
     }
-  } else {
-    // Crawler: if the rig is already in reach of the ring, just fold and rig again is unnecessary;
-    // otherwise fold, track toward the ring, and rig.
-    const spot = sim.setSpot();
-    const ringDist = Math.hypot(spot.x - (sim.truckX + Math.sin(sim.heading) * -sim.mountBack), spot.z - (sim.truckZ + Math.cos(sim.heading) * -sim.mountBack));
-    if (ringDist > 16) {
-      sim.requestDeploy();
-      for (let k = 0; k < 30; k += 1) sim.step(STEP, IDLE);
-      assert.equal(driveTo(sim, 3.3, 3.0, 0.75), true, `${shift.id}: crawler could not track to the ring`);
-      sim.requestDeploy();
-      assert.equal(sim.state, "lifting", `${shift.id}: crawler should rig the boom at the ring`);
-    }
+    assert.equal(sim.state as string, "driving", `${shift.id}: should stow and drive with the load`);
+    const haulSnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(haulSnap.steps[0]?.label, "Drive to the ring");
+    assert.equal(
+      driveTo(sim, park.x, park.z, park.tol),
+      true,
+      `${shift.id}: could not drive to the ring (target ${park.x.toFixed(1)}, ${park.z.toFixed(1)}, now ${sim.truckX.toFixed(1)}, ${sim.truckZ.toFixed(1)})`,
+    );
+    const ringSnap = readSnapshot(sim, shift.id, 0);
+    assert.equal(ringSnap.deploy.disabled, false, `${shift.id}: pads should be ready at the ring (${ringSnap.cueDetail})`);
+    sim.requestDeploy();
+    for (let i = 0; i < 60 * 10 && (sim.state as string) !== "lifting"; i += 1) sim.step(STEP, IDLE);
+    assert.equal(sim.state as string, "lifting", `${shift.id}: should set up at the ring (${sim.message})`);
+    settle(sim, 0.4);
   }
 
   setLoad(sim, shift);
@@ -443,6 +451,27 @@ describe("shift roster", () => {
     assert.deepEqual([...cranes].sort(), ["crawler", "heavy", "lattice", "rental", "tower", "yard"]);
     const ids = new Set(SHIFTS.map((shift) => shift.id));
     assert.equal(ids.size, SHIFTS.length);
+  });
+
+  it("gives every shift its own start spot, pickup, and ring", () => {
+    const starts = new Set(SHIFTS.map((shift) => `${shift.stage.x},${shift.stage.z}`));
+    assert.equal(starts.size, SHIFTS.length, "start spots should all differ");
+    const pickups = new Set(SHIFTS.slice(1).map((shift) => shift.stage.from));
+    assert.equal(pickups.size, SHIFTS.length - 1, "pickup pads should all differ after the warm-up");
+
+    // The warm-up starts at the load. Every other shift drives to the load first.
+    const first = prepareShift(SHIFTS[0]!);
+    assert.ok(Math.hypot(first.truckX - PADS[SHIFTS[0]!.stage.from]!.x, first.truckZ - PADS[SHIFTS[0]!.stage.from]!.z) <= first.workReach());
+    for (const shift of SHIFTS.slice(1)) {
+      const sim = prepareShift(shift);
+      const pick = PADS[shift.stage.from]!;
+      const loadSpan = Math.hypot(pick.x - sim.truckX, pick.z - sim.truckZ);
+      assert.ok(loadSpan > sim.workReach(), `${shift.id}: should start out of reach of the load (${loadSpan.toFixed(1)} m vs ${sim.workReach()} m)`);
+      if (shift.job === "roof" || shift.job === "hvac") continue;
+      const spot = sim.setSpot();
+      const ringSpan = Math.hypot(pick.x - spot.x, pick.z - spot.z);
+      assert.ok(ringSpan > sim.workReach(), `${shift.id}: ring should be out of reach from the pickup (${ringSpan.toFixed(1)} m)`);
+    }
   });
 
   for (const shift of SHIFTS) {

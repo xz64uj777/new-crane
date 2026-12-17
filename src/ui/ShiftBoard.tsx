@@ -25,7 +25,7 @@ export function ShiftBoard({ open, currentId, best, onPick, onClose }: ShiftBoar
             <span className="eyebrow">SHIFT BOARD</span>
             <h2 id="board-title">Pick a job</h2>
             <p>
-              {TOTAL_SHIFTS} shifts. One game, six cranes. Every shift is open. Set the load in the amber ring.
+              {TOTAL_SHIFTS} shifts. One game, six cranes. Every shift is open. Drive the crane, hook the right load, and set it in the amber ring.
             </p>
           </div>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="Close shift board">

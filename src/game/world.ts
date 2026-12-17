@@ -34,6 +34,26 @@ const SHADOW_EXTENT = 24;
 const SUN_OFFSET = new THREE.Vector3(30, 42, 15);
 
 /**
+ * Top of the paving or decking under each pad that is not bare ground. A set
+ * ring drawn at one flat height sinks under the road, the lowboy bay, the
+ * backyard deck, and the wind-farm drive.
+ */
+const PAD_SURFACE: Record<number, number> = {
+  2: 0.06, // lowboy bay asphalt
+  4: 0.05, // main road
+  6: 0.09, // backyard deck
+  7: 0.09, // backyard deck
+  9: 0.065, // Maple Lane lawn
+  10: 0.15, // wind-farm drive
+  11: 0.15, // wind-farm drive
+};
+
+/** Height for a ground-level set ring at a pad, clear of any paving under it. */
+function ringLift(pad: number) {
+  return Math.max(0.04, (PAD_SURFACE[pad] ?? 0) + 0.04);
+}
+
+/**
  * Prefiltered sky for image-based lighting.
  *
  * One sun and a hemisphere light leave paint, chrome and glass with nothing to
@@ -554,7 +574,7 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
   }
   const dropMark = new THREE.Mesh(new THREE.RingGeometry(5.2, 5.7, 28), ringAmber);
   dropMark.rotation.x = -Math.PI / 2;
-  dropMark.position.set(LOWBOY_DROP.x, 0.05, LOWBOY_DROP.z);
+  dropMark.position.set(LOWBOY_DROP.x, 0.1, LOWBOY_DROP.z);
   dropMark.visible = false;
   scene.add(dropMark);
 
@@ -798,9 +818,8 @@ export function createYard(canvas: HTMLCanvasElement, handlers: YardHandlers = {
     const src = PADS[sim.from]!;
     const deck = sim.roofActive ? sim.roofDeck() : null;
     const dst = PADS[sim.to]!;
-    sourceRing.position.x = src.x;
-    sourceRing.position.z = src.z;
-    targetRing.position.set(deck ? deck.x : dst.x, deck ? deck.y + 0.08 : 0.04, deck ? deck.z : dst.z);
+    sourceRing.position.set(src.x, ringLift(sim.from), src.z);
+    targetRing.position.set(deck ? deck.x : dst.x, deck ? deck.y + 0.08 : ringLift(sim.to), deck ? deck.z : dst.z);
     // The amber ring is the landing tolerance: draw it at the job's radius so
     // precision work visibly asks for a smaller target than a yard move.
     const pulse = 1 + Math.sin(performance.now() * 0.003) * 0.045;

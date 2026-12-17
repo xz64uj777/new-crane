@@ -48,6 +48,20 @@ export type CraneState = "driving" | "lifting";
 
 export type Pad = { x: number; z: number };
 
+/** Per-shift layout: where the crane starts, where the load sits, and the ring. */
+export type StageSpec = {
+  /** Crane start point on the job site, in metres. */
+  x: number;
+  z: number;
+  heading: number;
+  /** Index in PADS of the pickup spot for the wanted load. */
+  from: number;
+  /** Index in PADS of the amber set ring. */
+  to: number;
+  /** Radius of the set ring, in metres. */
+  ring: number;
+};
+
 export const YARD_BLOCKS: { x: number; z: number; hx: number; hz: number }[] = [
   { x: -24, z: -20, hx: 1.5, hz: 3.3 },
   { x: 26, z: 8, hx: 1.5, hz: 3.3 },
@@ -92,6 +106,15 @@ export const PADS: Pad[] = [
   { x: -90, z: 40 },
   { x: 87, z: 79 },
   { x: 97, z: 85 },
+  // Stage pads for the shift routes: pickups and rings away from the yard centre.
+  { x: -14, z: -22 }, // 12 south staging pad
+  { x: 24, z: -28 }, // 13 high-rise staging pad
+  { x: -2, z: 38 }, // 14 north laydown
+  { x: 14, z: 38 }, // 15 north-east laydown
+  { x: -36, z: -8 }, // 16 west gate ring
+  { x: 10, z: -30 }, // 17 south dock ring
+  { x: 16, z: 34 }, // 18 north-east ring
+  { x: 64, z: 62 }, // 19 wind ridge ring
 ];
 
 const TUNING = {
@@ -206,6 +229,8 @@ export class CraneSim {
   best = 0;
   career: CareerState = readCareerStore();
   practicing = false;
+  /** Shift layout: start point, pickup pad, ring pad, and ring radius. Null in career play. */
+  stage: StageSpec | null = null;
   /** Real career, held aside while a test job is loaded. */
   private careerHold: CareerState | null = null;
   careerBeat: string | null = null;
@@ -299,11 +324,34 @@ export class CraneSim {
 
   /** Centre tolerance of the active job's set ring, in metres. */
   get setTolerance() {
-    return activeOffer(this.career).ring;
+    return this.stage ? this.stage.ring : activeOffer(this.career).ring;
   }
 
   get atMapleSetup() {
     return Math.hypot(this.truckX - MAPLE_LANE_SETUP.x, this.truckZ - MAPLE_LANE_SETUP.z) <= MAPLE_LANE_SETUP.radius;
+  }
+
+  /**
+   * Boom angle for a fresh lift: point at the wanted load, or at the ring when
+   * carrying, when it is near the crane. Otherwise point over the rear as before.
+   */
+  private aimYaw() {
+    let tx = 0;
+    let tz = 0;
+    if (this.attached) {
+      const spot = this.setSpot();
+      tx = spot.x;
+      tz = spot.z;
+    } else {
+      const piece = this.pieces[0];
+      if (!piece) return this.heading;
+      tx = piece.x;
+      tz = piece.z;
+    }
+    const dx = tx - this.truckX;
+    const dz = tz - this.truckZ;
+    if (Math.hypot(dx, dz) > this.workReach() * 1.5) return this.heading;
+    return Math.atan2(-dx, -dz);
   }
 
   private applyCrane() {
@@ -328,10 +376,11 @@ export class CraneSim {
     this.message = `${CRANES[id].label} practice. Nothing is saved.`;
   }
 
-  /** Load any job on any crane. The saved career is put back when the shift ends. */
-  practiceJob(job: JobId, crane: CraneId) {
+  /** Load any job on any crane with an optional shift layout. The saved career is put back when the shift ends. */
+  practiceJob(job: JobId, crane: CraneId, stage: StageSpec | null = null) {
     if (!this.careerHold) this.careerHold = this.career;
     const held = this.careerHold;
+    this.stage = stage;
     this.practicing = true;
     this.career = {
       ...held,
@@ -374,6 +423,7 @@ export class CraneSim {
   }
 
   clockIn() {
+    this.stage = null;
     if (this.careerHold) {
       this.career = this.careerHold;
       this.careerHold = null;
@@ -458,6 +508,15 @@ export class CraneSim {
     return this.crane !== "crawler";
   }
 
+  /** Comfortable working radius, in metres. Guidance cues use it to tell the player when to set up. */
+  workReach() {
+    if (this.crane === "rental") return 7;
+    if (this.crane === "yard") return 12;
+    if (this.crane === "heavy") return 18;
+    if (this.crane === "lattice") return 24;
+    return 15;
+  }
+
   companyName() {
     return this.practicing ? "Practice" : careerCompanyName(this.career);
   }
@@ -481,7 +540,7 @@ export class CraneSim {
   }
 
   private applyContract() {
-    this.to = activeOffer(this.career).pad;
+    this.to = this.stage ? this.stage.to : activeOffer(this.career).pad;
   }
 
   private say(text: string) {
@@ -537,6 +596,7 @@ export class CraneSim {
   /** Wipe the career save and put the yard back to a brand-new hire. */
   resetCareer() {
     this.practicing = false;
+    this.stage = null;
     this.careerHold = null;
     this.career = freshCareer();
     this.crane = this.career.crane;
@@ -738,7 +798,13 @@ export class CraneSim {
     const site = residential ? "residential" : windFarm ? "windFarm" : "yard";
     if (this.currentSite !== site) {
       this.currentSite = site;
-      const start = residential ? MAPLE_LANE_START : windFarm ? WIND_FARM_START : { x: 0, z: 0, heading: 0 };
+      const start = this.stage
+        ? { x: this.stage.x, z: this.stage.z, heading: this.stage.heading }
+        : residential
+          ? MAPLE_LANE_START
+          : windFarm
+            ? WIND_FARM_START
+            : { x: 0, z: 0, heading: 0 };
       this.truckX = start.x;
       this.truckZ = start.z;
       this.heading = start.heading;
@@ -774,21 +840,23 @@ export class CraneSim {
     }
     const wanted = activeOffer(this.career).kind;
     const [decoyA, decoyB] = YARD_DECOYS[wanted];
-    const source = PADS[windFarm ? 10 : residential ? 9 : 8]!;
+    const defaultFrom = windFarm ? 10 : residential ? 9 : 8;
+    const source = PADS[this.stage ? this.stage.from : defaultFrom]!;
     const main = { kind: wanted, x: source.x, z: source.z };
+    // Decoys keep their offsets from the pick spot, so a moved pickup still reads as a stocked pad.
     const decoys = windFarm
       ? [
-          { kind: decoyA, x: 84, z: 69 },
-          { kind: decoyB, x: 93, z: 72 },
+          { kind: decoyA, x: source.x - 3, z: source.z - 10 },
+          { kind: decoyB, x: source.x + 6, z: source.z - 7 },
         ]
       : residential
       ? [
-          { kind: decoyA, x: -85, z: 40 },
-          { kind: decoyB, x: -90, z: 33 },
+          { kind: decoyA, x: source.x + 5, z: source.z },
+          { kind: decoyB, x: source.x, z: source.z - 7 },
         ]
       : [
-          { kind: decoyA, x: 0, z: -13 },
-          { kind: decoyB, x: 7, z: -9 },
+          { kind: decoyA, x: source.x + 4, z: source.z - 7 },
+          { kind: decoyB, x: source.x + 11, z: source.z - 3 },
         ];
     this.pieces = [main, ...decoys].map((home) => ({
       kind: home.kind,
@@ -803,7 +871,7 @@ export class CraneSim {
     this.cx = main.x;
     this.cz = main.z;
     this.cy = this.restY(wanted);
-    this.from = windFarm ? 10 : residential ? 9 : 8;
+    this.from = this.stage ? this.stage.from : defaultFrom;
     this.applyContract();
     this.attached = false;
     this.airborne = false;
@@ -812,12 +880,13 @@ export class CraneSim {
     this.message = this.contractLabel();
     this.warn = false;
     if (!aim) return;
-    const aimOrigin = residential ? MAPLE_LANE_SETUP : windFarm ? WIND_FARM_START : { x: this.truckX, z: this.truckZ };
+    const aimOrigin = residential ? MAPLE_LANE_SETUP : { x: this.truckX, z: this.truckZ };
     const dx = main.x - aimOrigin.x;
     const dz = main.z - aimOrigin.z;
     const dist = Math.hypot(dx, dz);
     this.yaw = Math.atan2(-dx, -dz);
-    if (site === "yard") this.heading = this.yaw;
+    // Stage starts keep their own heading; older job routes back up to the load.
+    if (site === "yard" && !this.stage) this.heading = this.yaw;
     this.yawRate = 0;
     this.boomPitch = this.mode === "easy" ? 0.9 : 0.55;
     this.pitchRate = 0;
@@ -1147,7 +1216,7 @@ export class CraneSim {
     this.peakChart = 0;
     const noun = loadSpec(piece.kind).noun;
     const spot = this.setSpot();
-    const haul = Math.hypot(piece.x - spot.x, piece.z - spot.z) > 18;
+    const haul = Math.hypot(piece.x - spot.x, piece.z - spot.z) > this.workReach();
     this.message = this.limitState === "ok"
       ? haul
         ? `${noun} on the hook. Stow the pads and drive it to the ring.`
@@ -1291,7 +1360,7 @@ export class CraneSim {
       }
       this.state = "lifting";
       this.speed = 0;
-      this.yaw = this.heading;
+      this.yaw = this.aimYaw();
       if (this.mode === "easy") this.boomPitch = Math.max(this.boomPitch, STOP_PITCH + 0.08);
       this.pitchRate = 0;
       this.message = "On the tracks. No outriggers. Boom is live.";
@@ -1337,7 +1406,7 @@ export class CraneSim {
     }
     this.state = "lifting";
     this.speed = 0;
-    this.yaw = this.heading;
+    this.yaw = this.aimYaw();
     if (this.mode === "easy") this.boomPitch = Math.max(this.boomPitch, STOP_PITCH + 0.08);
     this.pitchRate = 0;
     this.message = "Pads set. Boom is live.";
@@ -1415,7 +1484,7 @@ export class CraneSim {
     ) {
       this.state = "lifting";
       this.speed = 0;
-      this.yaw = this.heading;
+      this.yaw = this.aimYaw();
       if (this.mode === "easy") this.boomPitch = Math.max(this.boomPitch, STOP_PITCH + 0.08);
       this.pitchRate = 0;
       this.message = "Pads set. Boom is live.";

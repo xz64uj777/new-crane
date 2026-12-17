@@ -137,15 +137,7 @@ export function App() {
     sim.hookSpeed = 0;
     sim.tipSpeed = 0;
     sim.score = 0;
-    sim.practiceJob(next.job, next.crane);
-    // Start the ridge job with the carrier lined up on the blade.
-    if (next.job === "wind") sim.heading = sim.yaw;
-    if (next.startBack && !sim.hauling) {
-      // Long fixed booms on lattice rigs need a little room to bring the
-      // hook in over the stock pickup. Back the carrier up the same line.
-      sim.truckX += Math.sin(sim.heading) * next.startBack;
-      sim.truckZ += Math.cos(sim.heading) * next.startBack;
-    }
+    sim.practiceJob(next.job, next.crane, next.stage);
     sim.mode = next.mode;
     sim.pace = next.pace;
     sim.night = next.night;

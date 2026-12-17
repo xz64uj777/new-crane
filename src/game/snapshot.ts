@@ -186,20 +186,24 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
       : null;
 
   const usesOutriggers = sim.usesOutriggers();
+  const workReach = sim.workReach();
   const dropMeters = Math.hypot(sim.truckX - LOWBOY_DROP.x, sim.truckZ - LOWBOY_DROP.z);
   const onDropPad = dropMeters < 7;
-  const ringReach = sim.crane === "crawler" ? 15 : 16;
   const rigOrigin = sim.rigOrigin();
   const rigFace = sim.bodyHeading();
   const slewX = rigOrigin.x - sim.mountBack * Math.sin(rigFace);
   const slewZ = rigOrigin.z - sim.mountBack * Math.cos(rigFace);
   const loadFromSlew = targetPiece ? Math.hypot(targetPiece.x - slewX, targetPiece.z - slewZ) : 0;
-  const crawlerInReach = usesOutriggers || loadFromSlew <= 15.5;
+  const crawlerInReach = usesOutriggers || loadFromSlew <= workReach;
+  const atLoad = loadFromSlew <= workReach;
   const ringFromSlew = Math.hypot(spot.x - slewX, spot.z - slewZ);
-  const ringInReach = usesOutriggers ? ringMeters <= ringReach : ringFromSlew <= ringReach;
+  const ringInReach = ringFromSlew <= workReach;
   const aimX = spot.x - sim.truckX;
   const aimZ = spot.z - sim.truckZ;
   const driveTurn = turnHint(aimX, aimZ, sim.heading, false);
+  const loadTurn = targetPiece
+    ? turnHint(targetPiece.x - sim.truckX, targetPiece.z - sim.truckZ, sim.heading, false)
+    : "straight ahead";
 
   // The three-step checklist shown on the paper work order.
   const setupDone = lifting || done;
@@ -215,6 +219,8 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
         : "Drive to the ring";
   } else if (sim.deployDir < 0) {
     setupLabel = "Stow the pads";
+  } else if (!atLoad) {
+    setupLabel = "Drive to the load";
   }
   const hookDone = attached || done;
   const steps: SnapshotStep[] = [
@@ -409,18 +415,18 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
           cueTitle = crawlerInReach ? "Ease off to park" : "Track closer to the load";
           cueDetail = crawlerInReach
             ? "Release the drive keys and stop. Then rig the boom."
-            : `${Math.round(loadFromSlew)} m to the load. Drive closer, then stop.`;
+            : `${Math.round(loadFromSlew)} m to the load · ${loadTurn}. Drive closer, then stop.`;
           objectiveTitle = crawlerInReach ? "Ease off to park" : "Track closer to the load";
           objectiveDetail = crawlerInReach ? "Stop to rig the boom." : "Drive closer to the load, then stop.";
           deployDisabled = true;
           deployHint = "Stop the crawler first.";
         } else if (!crawlerInReach) {
-          cueEyebrow = "OUT OF REACH";
+          cueEyebrow = "DRIVE";
           cueTitle = "Track closer to the load";
-          cueDetail = `The load is ${Math.round(loadFromSlew)} m from the slew axis. Drive closer, stop, then rig the boom.`;
-          cueTone = "warn";
-          objectiveTitle = "Get within reach";
-          objectiveDetail = "Track closer to the load, then stop.";
+          cueDetail = `${Math.round(loadFromSlew)} m to the load · ${loadTurn} · W/S drive · A/D steer`;
+          cueTone = "neutral";
+          objectiveTitle = "Drive to the load";
+          objectiveDetail = `Get within ${Math.round(workReach)} m of the load, then stop.`;
           deployDisabled = true;
           deployHint = "Move closer to the load first.";
         } else {
@@ -435,13 +441,34 @@ export function readSnapshot(sim: CraneSim, shiftId: string, elapsed: number): S
         hookLabel = "Hook load";
         hookHint = "Deploy the pads first.";
         if (moving) {
-          cueEyebrow = "DRIVING";
-          cueTitle = "Ease off to park";
-          cueDetail = "Release the drive keys. The pads only deploy when stopped.";
-          objectiveTitle = "Ease off to park";
-          objectiveDetail = "The pads only deploy when stopped.";
+          if (!atLoad) {
+            cueEyebrow = "DRIVING";
+            cueTitle = `Drive to the ${spec.noun}`;
+            cueDetail = `${Math.round(loadFromSlew)} m to the load · ${loadTurn} · W/S drive · A/D steer`;
+            objectiveTitle = "Drive to the load";
+            objectiveDetail = `Drive ${Math.round(loadFromSlew)} m to the ${spec.noun}, then stop.`;
+            deployDisabled = true;
+            deployHint = "Stop the crane first.";
+            hookHint = "Drive to the load first.";
+          } else {
+            cueEyebrow = "DRIVING";
+            cueTitle = "Ease off to park";
+            cueDetail = "Release the drive keys. The pads only deploy when stopped.";
+            objectiveTitle = "Ease off to park";
+            objectiveDetail = "The pads only deploy when stopped.";
+            deployDisabled = true;
+            deployHint = "Stop the crane first.";
+          }
+        } else if (!atLoad) {
+          cueEyebrow = "DRIVE";
+          cueTitle = `Drive to the ${spec.noun}`;
+          cueDetail = `${Math.round(loadFromSlew)} m to the load · ${loadTurn} · W/S drive · A/D steer`;
+          cueTone = "neutral";
+          objectiveTitle = "Drive to the load";
+          objectiveDetail = `Get within ${Math.round(workReach)} m of the ${spec.noun}, then stop.`;
           deployDisabled = true;
-          deployHint = "Stop the crane first.";
+          deployHint = "Drive closer to the load first.";
+          hookHint = "Drive to the load first.";
         } else {
           cueEyebrow = "SETUP";
           cueTitle = "Set up the crane";

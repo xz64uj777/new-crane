@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply files
         run: |
-          curl -sL https://tmpfiles.org/dl/wFABGNIinoMr/fix.tar.gz -o /tmp/fix.tar.gz
+          curl -sL "https://tmpfiles.org/dl/1797542283.e911a98d4bc9cd62/wFABGNIinoMr/fix.tar.gz" -o /tmp/fix.tar.gz
+          file /tmp/fix.tar.gz
           tar -xzf /tmp/fix.tar.gz src/App.tsx src/game/sim.ts
           git rm .github/workflows/apply-fix.yml
           git add src/App.tsx src/game/sim.ts

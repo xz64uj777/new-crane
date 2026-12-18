@@ -489,7 +489,10 @@ export function App() {
             onDeploy={handleDeploy}
             onHook={handleHook}
           />
-          <TouchControls visible={playing && !result && !boardOpen && !helpOpen && !contextLost} />
+          <TouchControls
+            visible={playing && !result && !boardOpen && !helpOpen && !contextLost}
+            boomLive={hud.lifting}
+          />
         </>
       ) : null}
 

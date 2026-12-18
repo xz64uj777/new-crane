@@ -128,8 +128,9 @@ export function HelpSheet({ open, onClose }: { open: boolean; onClose: () => voi
         </div>
 
         <p className="help-touch-note">
-          On a phone: drag the left stick to slew and boom, use the right pad to hoist and reach, and tap the two
-          deck buttons for the outriggers and hook.
+          On a phone: drag the left stick to drive and steer to the load. Press Deploy pads, then the on-screen
+          controls switch to arrow pads: the left pad slews and booms, the right pad hoists and reaches. Tap the
+          two deck buttons for the outriggers and hook.
         </p>
 
         <button type="button" className="btn-primary help-done" onClick={onClose}>

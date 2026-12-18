@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Anchor, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Move } from "lucide-react";
+import { Anchor, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Move, RotateCw } from "lucide-react";
 import { setTouchAxes, setTouchExtend, setTouchHoist } from "../game/input.ts";
 
 const hoistHeld = { up: false, down: false };
 const reachHeld = { out: false, inn: false };
+const slewHeld = { left: false, right: false };
+const boomHeld = { up: false, down: false };
 
 function syncHoist() {
   setTouchHoist((hoistHeld.up ? 1 : 0) + (hoistHeld.down ? -1 : 0));
@@ -13,11 +15,21 @@ function syncReach() {
   setTouchExtend((reachHeld.out ? 1 : 0) + (reachHeld.inn ? -1 : 0));
 }
 
+function syncSlewBoom() {
+  const steer = (slewHeld.left ? 1 : 0) + (slewHeld.right ? -1 : 0);
+  const trolley = (boomHeld.up ? 1 : 0) + (boomHeld.down ? -1 : 0);
+  setTouchAxes(steer, trolley);
+}
+
 function releaseAllTouch() {
   hoistHeld.up = false;
   hoistHeld.down = false;
   reachHeld.out = false;
   reachHeld.inn = false;
+  slewHeld.left = false;
+  slewHeld.right = false;
+  boomHeld.up = false;
+  boomHeld.down = false;
   setTouchAxes(0, 0);
   setTouchHoist(0);
   setTouchExtend(0);
@@ -69,7 +81,7 @@ function Joystick() {
       ref={baseRef}
       className="touch-joystick"
       role="group"
-      aria-label="Slew and boom control. Drag left or right to slew. Drag up or down to boom."
+      aria-label="Drive control. Drag up or down to drive. Drag left or right to steer."
       onPointerDown={(event) => {
         event.preventDefault();
         pointerRef.current = event.pointerId;
@@ -91,7 +103,7 @@ function Joystick() {
         <Move size={19} strokeWidth={2.2} aria-hidden="true" />
       </div>
       <span className="touch-joystick-caption" aria-hidden="true">
-        SLEW · BOOM
+        DRIVE · STEER
       </span>
     </div>
   );
@@ -129,9 +141,73 @@ function HoldButton({
   );
 }
 
+/** Left pad once the boom is live: slew left/right and boom up/down. */
+function SlewBoomPad() {
+  return (
+    <div className="boom-pad boom-pad--slew" role="group" aria-label="Slew and boom control">
+      <span />
+      <HoldButton
+        label="Raise boom"
+        icon={<ArrowUp size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          boomHeld.up = true;
+          syncSlewBoom();
+        }}
+        onUp={() => {
+          boomHeld.up = false;
+          syncSlewBoom();
+        }}
+      />
+      <span />
+      <HoldButton
+        label="Slew left"
+        icon={<ArrowLeft size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          slewHeld.left = true;
+          syncSlewBoom();
+        }}
+        onUp={() => {
+          slewHeld.left = false;
+          syncSlewBoom();
+        }}
+      />
+      <span className="boom-center" aria-hidden="true">
+        <RotateCw size={17} strokeWidth={2.2} />
+      </span>
+      <HoldButton
+        label="Slew right"
+        icon={<ArrowRight size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          slewHeld.right = true;
+          syncSlewBoom();
+        }}
+        onUp={() => {
+          slewHeld.right = false;
+          syncSlewBoom();
+        }}
+      />
+      <span />
+      <HoldButton
+        label="Lower boom"
+        icon={<ArrowDown size={21} strokeWidth={2.4} aria-hidden="true" />}
+        onDown={() => {
+          boomHeld.down = true;
+          syncSlewBoom();
+        }}
+        onUp={() => {
+          boomHeld.down = false;
+          syncSlewBoom();
+        }}
+      />
+      <span />
+    </div>
+  );
+}
+
+/** Right pad once the boom is live: hoist up/down and boom out/in. */
 function BoomPad() {
   return (
-    <div className="boom-pad" role="group" aria-label="Boom and hoist control">
+    <div className="boom-pad" role="group" aria-label="Hoist and reach control">
       <span />
       <HoldButton
         label="Raise hook"
@@ -191,17 +267,25 @@ function BoomPad() {
   );
 }
 
-export function TouchControls({ visible }: { visible: boolean }) {
+export function TouchControls({ visible, boomLive }: { visible: boolean; boomLive: boolean }) {
+  // Release every held control when the pads hide or the controls switch
+  // between drive and boom.
   useEffect(() => {
     if (!visible) releaseAllTouch();
     return () => releaseAllTouch();
-  }, [visible]);
+  }, [visible, boomLive]);
 
   if (!visible) return null;
   return (
-    <div className="touch-controls">
-      <Joystick />
-      <BoomPad />
+    <div className="touch-controls" data-boom-live={boomLive}>
+      {boomLive ? (
+        <>
+          <SlewBoomPad />
+          <BoomPad />
+        </>
+      ) : (
+        <Joystick />
+      )}
     </div>
   );
 }

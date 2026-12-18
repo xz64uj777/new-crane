@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply files
         run: |
-          curl -fsSL "https://tmpfiles.org/dl/wUANBQcjMD5c/fix.tgz" -o /tmp/fix.tgz
+          curl -fsSL -A "Mozilla/5.0" "https://tmpfiles.org/dl/1797603185.4a748914ca09f461/wUANBQcjMD5c/fix.tgz" -o /tmp/fix.tgz
           tar -xzf /tmp/fix.tgz -C .
           git config user.name "Freebuff"
           git config user.email "cloud@freebuff.local"
